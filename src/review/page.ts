@@ -121,6 +121,10 @@ export const PAGE = String.raw`<!doctype html>
   .btn.danger:hover { background: var(--danger-bg); }
   .btn:disabled, .btn:disabled:hover { opacity: .45; cursor: default; box-shadow: none; }
   .btn:disabled:not(.primary):hover { background: var(--low-bg); }
+  /* The browser's own "Choose file" button, styled like a small filled button. */
+  input[type=file] { font: inherit; font-size: 14px; color: var(--muted); max-width: 100%; }
+  input[type=file]::file-selector-button { border: 0; background: var(--low-bg); color: var(--text); border-radius: 8px; padding: 5px 11px; margin-right: 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .15s ease; }
+  input[type=file]::file-selector-button:hover { background: var(--line); }
 
   /* The bar for what you picked floats above the list and rises in when you pick something. */
   .actions { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(940px, calc(100% - 24px)); background: var(--card); border-radius: 14px; box-shadow: var(--shadow-float); padding: 10px 10px 10px 18px; display: none; z-index: 1; }
