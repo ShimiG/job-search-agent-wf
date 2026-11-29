@@ -32,9 +32,17 @@ export const COLORS = {
 
 export type ColorName = keyof typeof COLORS;
 
-/** Review page shadows: also custom properties. Dark mode drops the card shadow and lets borders carry the edge. */
+/**
+ * Review page shadows, also custom properties, by how far a thing sits above the page. Dark mode keeps
+ * only what floats: there, a lighter surface carries the edge of a sheet.
+ */
 export const SHADOWS = {
-  shadow: { light: '0 1px 2px rgba(16, 24, 40, .06)', dark: 'none' },
+  /** The list sheet and panels: barely lifted. */
+  shadow: { light: '0 1px 2px rgba(16, 24, 40, .04), 0 4px 16px rgba(16, 24, 40, .04)', dark: 'none' },
+  /** Small raised parts: the pressed segment, the switch knob. */
+  'shadow-raised': { light: '0 1px 2px rgba(16, 24, 40, .1), 0 1px 1px rgba(16, 24, 40, .04)', dark: '0 1px 2px rgba(0, 0, 0, .5)' },
+  /** What floats over the page: the action bar, the toast. */
+  'shadow-float': { light: '0 10px 30px rgba(16, 24, 40, .12), 0 2px 6px rgba(16, 24, 40, .06)', dark: '0 10px 32px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .06)' },
 } as const satisfies Record<string, Themed>;
 
 /** The dialog's shadow is the same in both themes, so it stays a plain value. */
@@ -78,6 +86,9 @@ export const TEXT_PAIRS: ReadonlyArray<readonly [ColorName, ColorName]> = [
   ['good', 'good-bg'], ['ok', 'ok-bg'], ['warn', 'warn-bg'], ['low', 'low-bg'], ['danger', 'danger-bg'],
   ['good', 'card'], ['warn', 'card'], ['danger', 'card'],
   ['bg', 'text'], // the toast inverts the theme
+  ['muted', 'low-bg'], ['text', 'low-bg'], // tags and filled buttons
+  ['muted', 'sel'], ['good', 'sel'], ['ok', 'sel'], ['warn', 'sel'], ['low', 'sel'], ['danger', 'sel'], // on a picked row
+  ['ok', 'card'], ['low', 'card'], // score ring numbers
 ];
 
 /** WCAG 2 contrast ratio of two #rrggbb colours. */
