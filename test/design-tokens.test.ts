@@ -21,7 +21,9 @@ describe('design tokens', () => {
   });
 
   it('define every custom property the review page uses', () => {
-    const defined = new Set([...Object.keys(COLORS), ...Object.keys(SHADOWS)]);
+    // A var() is a token, or a property the stylesheet declares itself for one component (the score ring's --p).
+    const local = [...css.replace(/:root \{[^}]*\}/g, '').matchAll(/--([\w-]+)\s*:/g)].map((m) => m[1]!);
+    const defined = new Set([...Object.keys(COLORS), ...Object.keys(SHADOWS), ...local]);
     const used = new Set([...css.matchAll(/var\(--([\w-]+)\)/g)].map((m) => m[1]!));
     for (const name of used) assert.ok(defined.has(name), `--${name} is used but not a token`);
   });
