@@ -861,6 +861,7 @@ src/
   cli.ts                 Scout commands
   config.ts              schemas: preferences, sources, master CV
   types.ts               job schema and status flow
+  design/tokens.ts       design tokens: colours, shadows, fonts for the review page, CV and form outline
   decisions.ts           your picks and approvals (shared by the graph and the review page)
   schedule.ts            the launchd schedule
   db/store.ts            SQLite store, migrations, history
