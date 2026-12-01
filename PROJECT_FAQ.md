@@ -39,7 +39,11 @@ Job Agents does not connect to or expose any MCP servers, uses no OAuth provider
 
 ## How AI was used
 
-Job Agents: AI-usage statement not documented. The project owner has not yet supplied the text for this section, and it is intentionally left without claims. Information about how AI tools were used to build Job Agents must come from the owner's own statement, not from the code or commit history. Until that statement is added, a reader should treat the use of AI in developing Job Agents as unknown. This section does not describe the product's own AI features, which are covered in the Overview and External services sections.
+Job Agents was built with AI assistance at every stage, under the developer's direction. The work began with research, in which the developer used AI to explore possible approaches and tools. Based on that research, the developer chose the build path and designed a roadmap and phased build plan together with AI. Development started only after the developer approved the plan.
+
+Claude Code then generated the code phase by phase, with each phase broken into many small parts so that every change stayed small and reviewable. Throughout development, the developer directed the work and tested each change manually.
+
+The developer configured Claude Code to always explain the reasoning behind every change, and read its full explanation for each one. The developer never shares API keys, tokens or other secrets with any AI tool, and the code worked on with AI contains no credentials.
 
 ## Known limitations
 
