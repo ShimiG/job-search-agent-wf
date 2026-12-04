@@ -41,7 +41,7 @@ Job Agents does not connect to or expose any MCP servers, uses no OAuth provider
 
 Job Agents was built with AI assistance at every stage, under the developer's direction. The work began with research, in which the developer used AI to explore possible approaches and tools. Based on that research, the developer chose the build path and designed a roadmap and phased build plan together with AI. Development started only after the developer approved the plan.
 
-Claude Code then generated the code phase by phase, with each phase broken into many small parts so that every change stayed small and reviewable. Throughout development, the developer directed the work and tested each change manually.
+Claude Code then generated the code phase by phase, with each phase broken into many small parts so that every change stayed small and reviewable. Throughout development, the developer directed the work and tested each change manually. Alongside manual testing, the repository includes an automated test suite (run with `npm test` on the node:test runner) and eval suites of fixed, fictional cases that measure scoring, fact-checking and email sorting.
 
 The developer configured Claude Code to always explain the reasoning behind every change, and read its full explanation for each one. The developer never shares API keys, tokens or other secrets with any AI tool, and the code worked on with AI contains no credentials.
 
