@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { sandboxContext } from './demo/sandbox.ts';
 
 const keywordList = z.array(z.string().min(1)).default([]);
 
@@ -257,8 +258,10 @@ export interface Paths {
 }
 
 export function resolvePaths(root = process.cwd()): Paths {
-  const configDir = path.resolve(root, process.env.SCOUT_CONFIG_DIR ?? 'config');
-  const dataDir = path.resolve(root, process.env.SCOUT_DATA_DIR ?? 'data');
+  // A demo visitor's own copy of the data, when the hosted demo is serving one (src/demo/sandbox.ts).
+  const sandbox = sandboxContext.getStore();
+  const configDir = sandbox?.configDir ?? path.resolve(root, process.env.SCOUT_CONFIG_DIR ?? 'config');
+  const dataDir = sandbox?.dataDir ?? path.resolve(root, process.env.SCOUT_DATA_DIR ?? 'data');
   return {
     configDir,
     dataDir,
@@ -272,7 +275,7 @@ export function resolvePaths(root = process.cwd()): Paths {
     certificatesDir: path.join(dataDir, 'certificates'),
     logsDir: path.join(dataDir, 'logs'),
     evalsDir: path.join(dataDir, 'evals'),
-    db: process.env.SCOUT_DB_PATH ? path.resolve(root, process.env.SCOUT_DB_PATH) : path.join(dataDir, 'scout.db'),
+    db: !sandbox && process.env.SCOUT_DB_PATH ? path.resolve(root, process.env.SCOUT_DB_PATH) : path.join(dataDir, 'scout.db'),
   };
 }
 

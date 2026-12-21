@@ -294,7 +294,8 @@ export const PAGE = String.raw`<!doctype html>
     var t = $('toast'); t.textContent = msg; t.style.display = 'block';
     clearTimeout(toast.timer); toast.timer = setTimeout(function () { t.style.display = 'none'; }, 7000);
   }
-  function fail(e) { toast('Failed: ' + e.message); }
+  // The hosted demo refuses every action; say why rather than "Failed".
+  function fail(e) { toast(e.demo ? e.message : 'Failed: ' + e.message); }
   function bullets(title, items) {
     var box = el('div'); box.appendChild(el('h3', null, title));
     var ul = el('ul'); (items.length ? items : ['—']).forEach(function (t) { ul.appendChild(el('li', null, t)); });
@@ -311,7 +312,7 @@ export const PAGE = String.raw`<!doctype html>
   function post(action, body) {
     ui.busy = true; render();
     return fetch('/api/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) })
-      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || r.status); return d; }); })
+      .then(function (r) { return r.json().then(function (d) { if (!r.ok) { var err = new Error(d.error || r.status); err.demo = Boolean(d.demo); throw err; } return d; }); })
       .finally(function () { ui.busy = false; refresh(true); });
   }
   function refresh(force) {
