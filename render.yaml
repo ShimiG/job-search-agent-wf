@@ -1,0 +1,14 @@
+# Render Blueprint for the hosted demo (https://render.com/docs/blueprint-spec).
+# Free plan: no card needed, so it can't be billed; it sleeps after 15 idle minutes and takes about
+# a minute to wake. Demo mode needs no secrets: don't add an ANTHROPIC_API_KEY here.
+services:
+  - type: web
+    name: job-agents-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DEMO_MODE
+        value: "true"

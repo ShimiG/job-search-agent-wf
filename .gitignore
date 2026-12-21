@@ -9,3 +9,4 @@ data/
 
 # macOS
 .DS_Store
+.demo/

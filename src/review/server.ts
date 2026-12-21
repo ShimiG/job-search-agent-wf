@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +36,11 @@ import { similarityRedoNote } from '../tailor/similarity.ts';
 import { pdfTextMessage, pdfTextOk } from '../tailor/pdf-text.ts';
 import { styleRedoNote } from '../tailor/style.ts';
 import { PAGE } from './page.ts';
+import { demoArchive, demoScout, demoSubmit, demoTailor } from '../demo/agents.ts';
+import { DEMO, DEMO_ACTIONS, DEMO_BLOCKED, demoPage, useDemoPaths } from '../demo/mode.ts';
+import { sandboxContext } from '../demo/sandbox.ts';
+import { DemoSessions, SESSION_COOKIE } from '../demo/sessions.ts';
+import { seedDemo } from '../demo/seed.ts';
 
 /*
  * The review page coordinates a whole run: start Scout, watch matches arrive as they're scored, pick
@@ -48,7 +53,9 @@ import { PAGE } from './page.ts';
 
 const envFile = path.join(process.cwd(), '.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
-const PORT = Number(process.env.REVIEW_PORT ?? 4100);
+// Demo mode (a hosted, read-only showcase) uses its own folders and the port the host assigns.
+if (DEMO) useDemoPaths();
+const PORT = Number((DEMO && process.env.PORT) || process.env.REVIEW_PORT || 4100);
 const LANGGRAPH = (process.env.LANGGRAPH_URL ?? 'http://127.0.0.1:2024').replace(/\/+$/, '');
 const ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
 
@@ -161,6 +168,7 @@ async function currentPipeline(): Promise<Pipeline | null> {
 }
 
 async function connection(): Promise<{ langgraph: boolean; pipeline: Pipeline | null }> {
+  if (DEMO) return { langgraph: false, pipeline: null };
   try {
     return { langgraph: true, pipeline: await currentPipeline() };
   } catch {
@@ -179,14 +187,51 @@ interface Task {
   done: boolean;
   error?: string;
 }
-const tasks: Task[] = [];
+// Keyed by demo visitor, so each one sees only their own runs; '' outside the demo.
+const taskLists = new Map<string, Task[]>();
+function taskList(): Task[] {
+  const key = sandboxContext.getStore()?.id ?? '';
+  let list = taskLists.get(key);
+  if (!list) taskLists.set(key, (list = []));
+  return list;
+}
 
 function track(task: Omit<Task, 'startedAt' | 'done'>): Task {
   const t: Task = { ...task, startedAt: new Date().toISOString(), done: false };
+  const tasks = taskList();
   tasks.unshift(t);
   tasks.splice(20);
   return t;
 }
+
+// ---------------------------------------------------------------- the agents
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function openStore<T>(fn: (store: JobStore) => T | Promise<T>): Promise<T> {
+  const store = new JobStore(resolvePaths().db);
+  try {
+    return await fn(store);
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * The real agents, or in the demo their stand-ins: the same pipeline code with pre-written answers
+ * in place of Claude, and no browser or mailbox. The pauses give the page time to show each step.
+ */
+const agents = DEMO
+  ? {
+      scout: async () => (await pause(3000), openStore((store) => demoScout(store))),
+      tailor: async (ids: number[]) => (await pause(5000), openStore((store) => demoTailor(store, ids))),
+      submit: async (ids: number[], mode: SubmitMode) => (await pause(4000), openStore((store) => demoSubmit(store, ids, mode))),
+      sendWithoutReview: async (ids: number[], mode: SubmitMode) => {
+        if (loadJsonFile(resolvePaths().submit, SubmitFileSchema).requireApproval !== false) return null;
+        const { approved } = await openStore((store) => applyReview(store, { approve: ids.filter((id) => store.get(id)?.status === 'tailored') }));
+        return approved.length ? agents.submit(approved, mode) : null;
+      },
+    }
+  : { scout: () => scoutAgent(), tailor: (ids: number[]) => tailorAgent(ids), submit: submitAgent, sendWithoutReview };
 
 /** Runs an agent on LangGraph when it's up, otherwise in this process. */
 async function start(kind: Task['kind'], up: boolean, jobIds: number[], input: Record<string, unknown>, local: () => Promise<unknown>) {
@@ -205,7 +250,7 @@ async function start(kind: Task['kind'], up: boolean, jobIds: number[], input: R
 }
 
 async function refreshTasks() {
-  for (const t of tasks.filter((x) => !x.done && x.via === 'langgraph')) {
+  for (const t of taskList().filter((x) => !x.done && x.via === 'langgraph')) {
     try {
       const thread = await langgraph<{ status: string }>(`/threads/${t.threadId}`);
       if (thread.status === 'idle') t.done = true;
@@ -325,7 +370,7 @@ async function state() {
     requireApproval: settings?.requireApproval ?? true,
     shortlistCutoff: shortlistCutoff(loadJsonFile(resolvePaths().preferences, PreferencesSchema)),
     cv: cvStatus(),
-    tasks: tasks.filter((t) => !t.done || (t.error && Date.now() - Date.parse(t.startedAt) < 3_600_000)),
+    tasks: taskList().filter((t) => !t.done || (t.error && Date.now() - Date.parse(t.startedAt) < 3_600_000)),
     ...withStore((store) => ({
       scouting: scouting(store),
       // Postings sent for batch scoring whose scores haven't arrived yet.
@@ -352,8 +397,8 @@ const scoutBusy = (s: Awaited<ReturnType<typeof state>>) =>
 /** Tailor, then (with "Review before sending" off) straight on to the Submitter. */
 async function startTailor(up: boolean, jobIds: number[], mode: SubmitMode) {
   return start('tailor', up, jobIds, { jobIds, mode }, async () => {
-    await tailorAgent(jobIds);
-    await sendWithoutReview(jobIds, mode);
+    await agents.tailor(jobIds);
+    await agents.sendWithoutReview(jobIds, mode);
   });
 }
 
@@ -464,6 +509,7 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
   },
   /** Runs the Archiver now instead of waiting for its hourly run. */
   async archive() {
+    if (DEMO) return { started: true, filed: await openStore((store) => demoArchive(store)) };
     const last = withStore((store) => store.latestRun('archiver'));
     if (last && !last.finishedAt && Date.now() - Date.parse(last.startedAt) < 2 * 3_600_000) return { started: false };
     const child = spawn(process.execPath, ['--import', 'tsx', path.join(process.cwd(), 'src', 'cli.ts'), 'archive'], { cwd: process.cwd(), stdio: 'ignore', detached: true });
@@ -549,7 +595,7 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
       await langgraph(`/threads/${thread.thread_id}/runs`, { assistant_id: 'pipeline', input: { mode, quiet: true } });
       return { via: 'pipeline' };
     }
-    await start('scout', false, [], {}, () => scoutAgent());
+    await start('scout', false, [], {}, () => agents.scout());
     return { via: 'local' };
   },
 
@@ -590,7 +636,7 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
       return { via: 'pipeline', approved: ids, mode };
     }
     const { approved, manual, skipped } = withStore((store) => applyReview(store, { approve: ids, force }));
-    if (approved.length) await start('submit', up, approved, { jobIds: approved, mode }, () => submitAgent(approved, mode));
+    if (approved.length) await start('submit', up, approved, { jobIds: approved, mode }, () => agents.submit(approved, mode));
     return { via: up ? 'langgraph' : 'local', approved, manual, skipped, mode };
   },
 
@@ -636,7 +682,7 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
       if (['failed', 'needs_manual'].includes(store.get(id)!.status)) store.setStatus(id, 'approved', `application page found: ${result.applyUrl}`, 'user', now);
     });
     const { langgraph: up } = await connection();
-    await start('submit', up, [id], { jobIds: [id], mode }, () => submitAgent([id], mode));
+    await start('submit', up, [id], { jobIds: [id], mode }, () => agents.submit([id], mode));
     return { found: true, applyUrl: result.applyUrl, cost, mode };
   },
 
@@ -799,7 +845,7 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
       };
     });
     if (tailor.length) await startTailor(up, tailor, mode);
-    if (submit.length) await start('submit', up, submit, { jobIds: submit, mode }, () => submitAgent(submit, mode));
+    if (submit.length) await start('submit', up, submit, { jobIds: submit, mode }, () => agents.submit(submit, mode));
     return { tailor, submit, mode };
   },
 };
@@ -848,11 +894,61 @@ function serveCertificate(res: ServerResponse, id: string, download: boolean) {
   res.end(readFileSync(file));
 }
 
+const DEMO_PAGE = DEMO ? demoPage(PAGE) : '';
+
+// ---------------------------------------------------------------- the hosted demo
+
+const DEMO_ROOT = path.resolve(process.env.DEMO_DIR ?? '.demo');
+const sessions = DEMO ? new DemoSessions(path.join(DEMO_ROOT, 'sessions'), path.join(DEMO_ROOT, 'seed')) : null;
+if (sessions) {
+  // A fresh seed on every start, dated from today; visitors' copies from an older seed are dropped.
+  rmSync(sessions.root, { recursive: true, force: true });
+  await seedDemo(sessions.seedDir);
+  mkdirSync(sessions.root, { recursive: true });
+  setInterval(() => {
+    for (const id of sessions.sweep()) taskLists.delete(id);
+  }, 10 * 60_000).unref();
+}
+
+const readCookie = (req: IncomingMessage, name: string) =>
+  (req.headers.cookie ?? '').split(';').map((c) => c.trim().split('=')).find(([k]) => k === name)?.[1];
+
+/**
+ * Demo requests: the page itself, then everything else inside the visitor's own sandbox. Actions
+ * not on the demo's list are refused before they reach any code.
+ */
+async function demoRequest(req: IncomingMessage, res: ServerResponse, url: URL) {
+  if (url.pathname === '/healthz') return send(res, 200, { ok: true });
+  if (url.pathname === '/api/phone') return send(res, 404, { error: 'not found' });
+  let id = readCookie(req, SESSION_COOKIE);
+  if (!DemoSessions.valid(id)) {
+    id = DemoSessions.newId();
+    const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    res.setHeader('set-cookie', `${SESSION_COOKIE}=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400${secure}`);
+  }
+  // Only data needs a sandbox: a crawler that loads the page alone costs no copy.
+  if (req.method === 'GET' && url.pathname === '/') return send(res, 200, DEMO_PAGE, 'text/html');
+  const action = /^\/api\/(\w+)$/.exec(url.pathname)?.[1];
+  if (req.method !== 'GET' && !(req.method === 'POST' && action && DEMO_ACTIONS.has(action))) {
+    return send(res, 403, { error: DEMO_BLOCKED, demo: true });
+  }
+  return sandboxContext.run(sessions!.open(id), () => handle(req, res, url));
+}
+
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
+    return await (DEMO ? demoRequest(req, res, url) : handle(req, res, url));
+  } catch (err) {
+    const message = err instanceof z.ZodError ? 'invalid request' : (err as Error).message;
+    send(res, 400, { error: message });
+  }
+});
+
+async function handle(req: IncomingMessage, res: ServerResponse, url: URL) {
+  {
     // Anything not from this Mac needs the key: from the link once, then from the cookie it sets.
-    if (!fromThisMac(req)) {
+    if (!DEMO && !fromThisMac(req)) {
       if (!REMOTE) return send(res, 403, { error: 'forbidden' });
       if (sameKey(url.searchParams.get('key'))) {
         res.writeHead(302, { location: '/', 'set-cookie': `${COOKIE}=${KEY}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`, 'cache-control': 'no-store' });
@@ -882,7 +978,8 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && action && actions[action]) {
       // Only this page may act: another site open in your browser can't post here.
       const origin = req.headers.origin ?? '';
-      const sameSite = ORIGINS.has(origin) || (REMOTE && origin === `http://${req.headers.host}`);
+      const sameSite =
+        ORIGINS.has(origin) || ((REMOTE || DEMO) && origin === `http://${req.headers.host}`) || (DEMO && origin === `https://${req.headers.host}`);
       if (!sameSite || !(req.headers['content-type'] ?? '').startsWith('application/json')) {
         return send(res, 403, { error: 'forbidden' });
       }
@@ -890,15 +987,13 @@ const server = createServer(async (req, res) => {
       return send(res, 200, await actions[action]!(await readJson(req, limit)));
     }
     send(res, 404, { error: 'not found' });
-  } catch (err) {
-    const message = err instanceof z.ZodError ? 'invalid request' : (err as Error).message;
-    send(res, 400, { error: message });
   }
-});
+}
 
-server.listen(PORT, REMOTE ? '0.0.0.0' : '127.0.0.1', () => {
+server.listen(PORT, DEMO || REMOTE ? '0.0.0.0' : '127.0.0.1', () => {
   const address = `http://127.0.0.1:${PORT}`;
   console.log(`Review page: ${address}  (Ctrl+C to stop)`);
   if (REMOTE) for (const l of phoneLinks()) console.log(`On your phone, ${l.via}: ${l.url}`);
-  if (process.platform === 'darwin' && !process.env.REVIEW_NO_OPEN) spawn('open', [address], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
+  if (DEMO) console.log('Demo mode: fictional data, a private copy per visitor, no Claude calls.');
+  if (!DEMO && process.platform === 'darwin' && !process.env.REVIEW_NO_OPEN) spawn('open', [address], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
 });

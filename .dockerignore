@@ -1,0 +1,9 @@
+# Personal data and secrets never go into the demo image.
+.env
+config/
+data/
+.demo/
+node_modules/
+.git/
+.langgraph_api
+test/

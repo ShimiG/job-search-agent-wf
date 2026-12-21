@@ -880,6 +880,7 @@ src/
   submit/                answers, form filling, security codes, modes and records
   graph/graphs.ts        the LangGraph graphs
   review/                the review page (server, page, launcher)
+  demo/                  the hosted demo: fictional data, agent stand-ins, one sandbox per visitor
 examples/                templates copied by init
 evals/                   eval cases: a fictional CV, postings, reworded bullets, emails
 test/                    node:test suites and fixtures
@@ -898,6 +899,37 @@ on a seeded database, the eval suites with stand-in models (and the rule checks 
 runs in headless Chrome against local pages modeled on Greenhouse (including autocomplete fields and
 emailed security codes), Lever, CAPTCHA, sign-in and iframe pages. Browser tests find Chrome on macOS
 automatically; elsewhere, point `TAILOR_TEST_BROWSER` at a Chromium binary.
+
+## Hosted demo
+
+The review page has a demo mode for hosting a hands-on copy that anyone can try. It is a separate
+showcase, not a way to run your own search:
+
+- **Fictional data.** A made-up candidate (the eval CV in `evals/cv.json`), invented companies, and
+  jobs at every stage: scored, tailored, sent, and answered. Your `config/`, `data/` and `.env` are
+  never read, and any Claude key or mailbox password in the environment is dropped at start-up.
+- **The real pipeline, without the real calls.** Picking, tailoring, approving, sending, Run Scout and
+  checking for replies all work. The agents run the project's own code (the Tailor's rule checks,
+  keyword coverage and rendering; the store's statuses and history), but each Claude answer is written
+  in advance (`src/demo/data.ts`), and nothing opens a browser, reads email or sends an application.
+  One tailored application shows the fact-check reverting an overstated bullet.
+- **A private copy per visitor.** Each visitor gets their own copy of the data on first use (a
+  cookie), so one person's clicks never change what another sees. Copies are removed after 6 idle hours,
+  and at most 200 are kept.
+- **Only safe actions.** Uploading a CV or certificate, adding a job from a link and other steps that
+  would read a visitor's files, call Claude for real or fetch another site are refused before they reach
+  any code (`DEMO_ACTIONS` in `src/demo/mode.ts`).
+
+Run it locally:
+
+```bash
+DEMO_MODE=true PORT=4100 npm run review     # http://127.0.0.1:4100
+```
+
+Deploy it on Render's free plan with the included `render.yaml` and `Dockerfile`: in Render, choose
+**New > Blueprint**, connect this repository, and apply. The free plan needs no card and pauses the
+service instead of billing; it sleeps after 15 idle minutes and takes about a minute to wake. Don't
+add an API key: the demo never needs one.
 
 ## Known limitations
 
