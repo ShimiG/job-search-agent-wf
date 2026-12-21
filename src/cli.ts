@@ -19,6 +19,7 @@ import { JobStore } from './db/store.ts';
 import { removeJob } from './decisions.ts';
 import { CostMeter } from './llm/cost.ts';
 import { AnthropicEnricher } from './llm/enrich.ts';
+import { SubmitFileSchema } from './submit/schema.ts';
 import { openReviewPage } from './review/launch.ts';
 import { withCertificates } from './cv/certificates.ts';
 import { auditCv, formatAudit } from './cv/audit.ts';
@@ -168,7 +169,7 @@ async function commandRun(paths: Paths, logger: Logger, noScore: boolean, batch 
     const { emailAlerts } = loadJsonFile(paths.sources, SourcesSchema);
     const applied = appliedEmailsSource(emailAlerts, imapCredentialsFromEnv());
     // The web lookup is Claude's, so it needs the API key even when scoring is local.
-    const enricher = scorer && prefs.enrich.enabled && process.env.ANTHROPIC_API_KEY ? new AnthropicEnricher({ model: process.env.ENRICH_MODEL, meter }) : undefined;
+    const enricher = scorer && prefs.enrich.enabled && process.env.ANTHROPIC_API_KEY ? new AnthropicEnricher({ model: process.env.ENRICH_MODEL, meter, browserPath: submitBrowserPath(paths.submit) }) : undefined;
     const stats = await runScout({ store, adapters: buildAdapters(paths, logger), http: new FetchHttp(), prefs, logger, scorer, applied, enricher, meter, batch, checkLinkedIn: emailAlerts.checkClosed ? undefined : null });
     console.log('\n' + formatRunStats(stats));
     const shortlist = store.listByStatus(['shortlisted']);
@@ -550,3 +551,12 @@ main().catch((err: unknown) => {
   console.error(cliErrorMessage(err, 'npm run scout -- help') ?? err);
   process.exitCode = 1;
 });
+
+/** The Chrome the Submitter uses (config/submit.json), so lookups read pages in the same one. */
+function submitBrowserPath(file: string): string | undefined {
+  try {
+    return existsSync(file) ? SubmitFileSchema.parse(JSON.parse(readFileSync(file, 'utf8'))).browserPath : undefined;
+  } catch {
+    return undefined;
+  }
+}

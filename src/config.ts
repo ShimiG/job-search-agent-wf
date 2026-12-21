@@ -77,7 +77,7 @@ export const PreferencesSchema = z.object({
     .default({ threshold: 65, maxJobsPerRun: 40, concurrency: 3, maxAttempts: 3, batchWaitMinutes: 60, advisorBand: [50, 80], batchAdvisorBand: [40, 90] }),
   /**
    * For shortlisted alert-email jobs (title, company and location only): search the web for the full
-   * posting on the company's own site, then score it again. About 6-8 cents per lookup.
+   * posting on the company's own site, read it in Chrome, then score it again. About 1-3 cents per lookup.
    */
   enrich: z
     .object({

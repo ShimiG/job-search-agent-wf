@@ -97,7 +97,7 @@ export async function scoutAgent(noScore = false): Promise<RunStats> {
   return withStore((store) => {
     const scorer = cv && createScorer({ cv, prefs, model, examples: () => store.listClaudeScored(), meter });
     // The web lookup is Claude's, so it needs the API key even when scoring is local.
-    const enricher = scorer && prefs.enrich.enabled && process.env.ANTHROPIC_API_KEY ? new AnthropicEnricher({ model: process.env.ENRICH_MODEL, meter }) : undefined;
+    const enricher = scorer && prefs.enrich.enabled && process.env.ANTHROPIC_API_KEY ? new AnthropicEnricher({ model: process.env.ENRICH_MODEL, meter, browserPath: submitSettings()?.browserPath }) : undefined;
     return runScout({ store, adapters: buildAdapters(paths, logger), http: new FetchHttp(), prefs, logger, scorer, applied, enricher, meter, checkLinkedIn: emailAlerts.checkClosed ? undefined : null });
   });
 }
