@@ -635,14 +635,14 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
 
   /**
    * A job stuck on LinkedIn or a copy site: look once more for the company's own application page
-   * (about 7 cents), and hand it to the Submitter if found.
+   * (1 to 3 cents), and hand it to the Submitter if found.
    */
   async findApplyPage(body) {
     const { id, mode } = z.object({ id: z.number().int().positive(), mode: Mode }).parse(body);
     if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not set');
     const job = withStore((store) => store.get(id));
     if (!job) throw new Error(`#${id}: not found`);
-    const result = await metered((meter) => new AnthropicEnricher({ model: process.env.ENRICH_MODEL, meter }).find(job));
+    const result = await metered((meter) => new AnthropicEnricher({ model: process.env.ENRICH_MODEL, meter, browserPath: existsSync(resolvePaths().submit) ? loadJsonFile(resolvePaths().submit, SubmitFileSchema).browserPath : undefined }).find(job));
     const cost = enrichCost(result.usage);
     const now = new Date().toISOString();
     if (result.closed) {

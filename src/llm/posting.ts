@@ -71,13 +71,16 @@ export function checkLink(url: string): string | null {
   return null;
 }
 
-/** The page's visible text, rendered in headless Chrome so script-built pages have their text. */
-export async function renderPage(url: string, browserPath = ''): Promise<{ text: string; finalUrl: string }> {
+/**
+ * The page's visible text, rendered in headless Chrome so script-built pages have their text, and the
+ * links on it (a site copying a posting links to the company's own page).
+ */
+export async function renderPage(url: string, browserPath = ''): Promise<{ text: string; finalUrl: string; links: string[] }> {
   const { chromium } = await import('playwright-core');
   const browser = await chromium.launch(browserPath ? { executablePath: browserPath, headless: true } : { channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage();
-    const gone = { text: 'This job is no longer available (page not found).', finalUrl: url };
+    const gone = { text: 'This job is no longer available (page not found).', finalUrl: url, links: [] as string[] };
     let res;
     try {
       res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
@@ -89,10 +92,13 @@ export async function renderPage(url: string, browserPath = ''): Promise<{ text:
     if (res && (res.status() === 404 || res.status() === 410)) return { ...gone, finalUrl: page.url() };
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
     let text = '';
+    const links = new Set<string>();
     for (const frame of page.frames()) {
       text += '\n' + ((await frame.evaluate('document.body ? document.body.innerText : ""').catch(() => '')) as string);
+      const hrefs = (await frame.evaluate('[...document.querySelectorAll("a[href]")].map((a) => a.href)').catch(() => [])) as unknown;
+      if (Array.isArray(hrefs)) for (const h of hrefs) if (typeof h === 'string' && /^https?:/.test(h)) links.add(h);
     }
-    return { text: text.trim().slice(0, 60_000), finalUrl: page.url() };
+    return { text: text.trim().slice(0, 60_000), finalUrl: page.url(), links: [...links].slice(0, 500) };
   } finally {
     await browser.close();
   }
@@ -140,14 +146,15 @@ export function sameTitle(a: string, b: string): boolean {
 export async function extractPosting(
   pageText: string,
   job: Pick<JobRow, 'title' | 'company'> | null,
-  opts: { model?: string; client?: Pick<Anthropic, 'messages'>; url?: string; meter?: CostMeter } = {},
+  opts: { model?: string; client?: Pick<Anthropic, 'messages'>; url?: string; meter?: CostMeter; purpose?: 'posting' | 'lookup' } = {},
 ): Promise<Exclude<LinkResult, { finalUrl: string }> | { ok: true; posting: PagePosting; cost: number }> {
   if (looksClosed(pageText.slice(0, 20_000))) return { ok: false, closed: true, reason: 'the page says this job is no longer accepting applications', cost: 0 };
   if (pageText.length < 200) return { ok: false, reason: 'the page has almost no text (it may need a login)', cost: 0 };
   const client = opts.client ?? new Anthropic({ maxRetries: 3, timeout: 120_000 });
   const model = opts.model ?? 'claude-sonnet-5-5';
   const jobId = (job as { id?: unknown } | null)?.id;
-  const message = await timed(opts.meter, 'posting', model, () =>
+  const purpose = opts.purpose ?? 'posting';
+  const message = await timed(opts.meter, purpose, model, () =>
     client.messages.parse({
       model,
       max_tokens: ANSWER_MAX_TOKENS,
@@ -158,7 +165,7 @@ export async function extractPosting(
     typeof jobId === 'number' ? jobId : null,
   );
   const cost = opts.meter
-    ? opts.meter.record('posting', model, message.usage, typeof jobId === 'number' ? jobId : null)
+    ? opts.meter.record(purpose, model, message.usage, typeof jobId === 'number' ? jobId : null)
     : usageCost(model, message.usage);
   const x = message.parsed_output;
   if (message.stop_reason === 'refusal' || !x) return { ok: false, reason: 'the page could not be read', cost };

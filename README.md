@@ -240,12 +240,14 @@ not `noreply@linkedin.com`.
 Alert emails only say the title, company and location, so these jobs are **partial**:
 
 - They're scored conservatively and have their own cutoff, `scoring.partialThreshold`.
-- **Web lookup:** for partial jobs that make your shortlist, Claude looks for the same job on the
-  company's own careers page (or a site copying it) and copies the full posting. It's accepted only if
-  the text matches a page Claude actually fetched. The job is then scored again against the full-posting
-  cutoff, and the company's application page becomes where the Submitter applies. Claude never searches
-  or fetches LinkedIn, Indeed, Glassdoor or ZipRecruiter. About 10 cents per lookup;
-  `enrich.maxPerRun` caps them per run.
+- **Web lookup:** for partial jobs that make your shortlist, Claude (Haiku 5.5 by default, `ENRICH_MODEL`
+  to change it) searches the web for the same job on the company's own careers page or ATS. The pages it
+  finds are opened in headless Chrome on your computer, so script-built pages like Comeet and Ashby
+  read properly; a site copying the posting is followed to the company's page when it links to it.
+  Claude then copies the full posting off the page, and it's accepted only if the text is on that page.
+  The job is scored again against the full-posting cutoff, and the company's application page becomes
+  where the Submitter applies. LinkedIn, Indeed, Glassdoor and ZipRecruiter are never searched or
+  opened. About 1–3 cents per lookup; `enrich.maxPerRun` caps them per run.
 - **Old jobs:** alert emails carry no posting date, so a LinkedIn job's age is estimated from its job ID
   (they're handed out in order). Jobs clearly past twice `maxAgeDays` are dropped before scoring.
 - **Closed jobs:** a looked-up posting that says it's closed, or a company page that disappears, takes
@@ -786,7 +788,7 @@ Measured or estimated with the default models:
 |---|---|
 | Scoring | about 0.1¢ per job with Haiku 5.5, more with Sonnet; half that with `--batch` |
 | Scoring advisor (borderline jobs only) | about 3–7¢ per consultation with Opus 5.5 (the first in a run writes its cache); half that in a batch, which asks over a wider range |
-| Web lookup for a shortlisted alert job | about 10¢ each (capped by `enrich.maxPerRun`) |
+| Web lookup for a shortlisted alert job | about 1–3¢ each with Haiku 5.5 (capped by `enrich.maxPerRun`) |
 | Tailoring | about 10–30¢ per application |
 | Submitter | a few cents per application, only for questions it answers itself |
 | CV upload | about 5¢ |
