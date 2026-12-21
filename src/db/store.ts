@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { UsageEntry } from '../llm/cost.ts';
 import { boardPhrase, JOB_BOARDS } from '../sources/job-boards.ts';
-import type { JobRow, JobStatus, NormalizedJob, ScoreResult } from '../types.ts';
+import type { EditScope, JobRow, JobStatus, NormalizedJob, ScoreResult } from '../types.ts';
 import { isScoutOwned } from '../types.ts';
 import { normalizeCompany, normalizeTitle, sha256 } from '../util/text.ts';
 
@@ -200,6 +200,11 @@ const MIGRATIONS: Array<string | ((db: Database.Database) => void)> = [
     if (!columns.includes('duration_ms')) db.exec('ALTER TABLE usage ADD COLUMN duration_ms INTEGER');
     if (!columns.includes('error')) db.exec('ALTER TABLE usage ADD COLUMN error TEXT');
   },
+  // 12: A tailoring note that edits the latest version (and which document it may change) instead of starting over.
+  (db) => {
+    const columns = (db.pragma('table_info(jobs)') as Array<{ name: string }>).map((c) => c.name);
+    if (!columns.includes('tailor_edit')) db.exec('ALTER TABLE jobs ADD COLUMN tailor_edit TEXT');
+  },
 ];
 
 export interface ResponseRecord {
@@ -334,6 +339,7 @@ interface DbJobRow {
   closed_at: string | null;
   updated_at: string;
   tailor_feedback: string | null;
+  tailor_edit: string | null;
   enriched_at: string | null;
   posting_url: string | null;
 }
@@ -367,6 +373,7 @@ function toJobRow(r: DbJobRow): JobRow {
     lastSeenAt: r.last_seen_at,
     closedAt: r.closed_at,
     tailorFeedback: r.tailor_feedback ?? null,
+    tailorEdit: (r.tailor_edit as EditScope | null) ?? null,
     enrichedAt: r.enriched_at ?? null,
     postingUrl: r.posting_url ?? null,
   };
@@ -684,8 +691,9 @@ export class JobStore {
       .run(id, from, to, reason, actor, at);
   }
 
-  setTailorFeedback(id: number, feedback: string | null): void {
-    this.db.prepare('UPDATE jobs SET tailor_feedback = ? WHERE id = ?').run(feedback, id);
+  /** Your note for the next tailoring. With `edit`, it edits the latest version instead of starting over. */
+  setTailorFeedback(id: number, feedback: string | null, edit: EditScope | null = null): void {
+    this.db.prepare('UPDATE jobs SET tailor_feedback = ?, tailor_edit = ? WHERE id = ?').run(feedback, feedback === null ? null : edit, id);
   }
 
   saveApplication(app: Omit<ApplicationRecord, 'id' | 'version'>): ApplicationRecord {

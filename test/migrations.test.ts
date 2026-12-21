@@ -12,11 +12,11 @@ const columns = (db: Database.Database, table: string) => (db.pragma(`table_info
 const tables = (db: Database.Database) => (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as Array<{ name: string }>).map((t) => t.name);
 
 function check(db: Database.Database) {
-  assert.equal(db.pragma('user_version', { simple: true }), 11);
+  assert.equal(db.pragma('user_version', { simple: true }), 12);
   for (const t of ['responses', 'kv', 'usage']) assert.ok(tables(db).includes(t), `${t} table`);
   for (const c of ['duration_ms', 'error']) assert.ok(columns(db, 'usage').includes(c), `usage.${c}`);
   assert.ok(columns(db, 'responses').includes('message_id'), "the Archiver's responses table");
-  for (const c of ['scored_by', 'outcome', 'outcome_at', 'archived_from', 'archive_choice']) assert.ok(columns(db, 'jobs').includes(c), `jobs.${c}`);
+  for (const c of ['scored_by', 'outcome', 'outcome_at', 'archived_from', 'archive_choice', 'tailor_edit']) assert.ok(columns(db, 'jobs').includes(c), `jobs.${c}`);
 }
 
 describe('database versions', () => {

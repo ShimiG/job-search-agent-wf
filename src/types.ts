@@ -50,6 +50,10 @@ export const JOB_STATUSES = [
 ] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
+/** What an instruction-based edit may change: the CV, the cover letter, or both. */
+export const EDIT_SCOPES = ['both', 'cv', 'letter'] as const;
+export type EditScope = (typeof EDIT_SCOPES)[number];
+
 /** Statuses Scout may freely change. Anything past these belongs to you or the other agents. */
 export const SCOUT_OWNED_STATUSES: readonly JobStatus[] = [
   'discovered',
@@ -98,6 +102,11 @@ export interface JobRow extends NormalizedJob {
   closedAt: string | null;
   /** Your note for the next tailoring attempt ("lead with the integrations work"). */
   tailorFeedback: string | null;
+  /**
+   * Set with tailorFeedback when the note is an edit of the latest version rather than a fresh redo:
+   * which document the instruction may change.
+   */
+  tailorEdit: EditScope | null;
   /** When Scout searched the web for the full posting of a summary-only job (null = not yet). */
   enrichedAt: string | null;
   /** Where a looked-up full description came from (the company's page, or a site copying it). */

@@ -266,7 +266,7 @@ export const PAGE = String.raw`<!doctype html>
   ];
   var ui = {
     tab: 'shortlist', filter: 'all', data: null, below: null, hash: '',
-    picked: new Set(), approve: new Set(), open: new Set(), notes: {}, redoOpen: new Set(), busy: false,
+    picked: new Set(), approve: new Set(), open: new Set(), notes: {}, redoOpen: new Set(), editOpen: new Set(), edits: {}, editScope: {}, busy: false,
     cv: null, cvPreview: null, cvBusy: false, apps: null, archiveFilter: 'all',
     linkOpen: new Set(), links: {}, linkBusy: null,
     // Jobs whose agent you just restarted: their buttons stay locked until the server shows the run.
@@ -552,6 +552,43 @@ export const PAGE = String.raw`<!doctype html>
     return wrap;
   }
 
+  // Edit the version you're looking at by an instruction. Same rules and fact-check as tailoring; only
+  // the document you pick changes.
+  function editBox(j) {
+    var wrap = el('div');
+    if (!ui.editOpen.has(j.id)) return wrap;
+    var pick = el('label', 'stage-pick');
+    pick.appendChild(el('span', 'hint', 'Edit'));
+    var sel = el('select');
+    sel.setAttribute('aria-label', 'What to edit');
+    [['both', 'CV and cover letter'], ['cv', 'CV only'], ['letter', 'Cover letter only']].forEach(function (o) {
+      var opt = el('option', null, o[1]); opt.value = o[0]; sel.appendChild(opt);
+    });
+    sel.value = ui.editScope[j.id] || 'both';
+    sel.addEventListener('change', function () { ui.editScope[j.id] = sel.value; });
+    pick.appendChild(sel);
+    wrap.appendChild(pick);
+    var ta = el('textarea'); ta.placeholder = 'How should it change? e.g. "shorten the summary to two sentences" or "open the letter with the WhatsApp work"';
+    ta.setAttribute('aria-label', 'Edit instructions for Claude');
+    ta.value = ui.edits[j.id] || '';
+    ta.addEventListener('input', function () { ui.edits[j.id] = ta.value; });
+    wrap.appendChild(ta);
+    wrap.appendChild(el('p', 'hint', 'Claude edits v' + (j.docs ? j.docs.version : '') + ' and keeps the rest as it is. The tailoring rules still apply: nothing your CV does not back is added, and the result is fact-checked and fitted to the page again as a new version.'));
+    var row = el('div', 'row');
+    row.appendChild(btn('Apply edit', 'primary small', function () {
+      var note = (ui.edits[j.id] || '').trim();
+      if (note.length < 3) return toast('Write what should change first.');
+      var scope = ui.editScope[j.id] || 'both';
+      post('edit', { id: j.id, note: note, scope: scope, mode: $('mode').value }).then(function () {
+        ui.editOpen.delete(j.id); delete ui.edits[j.id]; delete ui.editScope[j.id]; ui.approve.delete(j.id); ui.tab = 'tailoring';
+        toast('Editing #' + j.id + (scope === 'cv' ? ' (CV)' : scope === 'letter' ? ' (cover letter)' : '') + '.');
+      }, fail);
+    }));
+    row.appendChild(btn('Cancel', 'small', function () { ui.editOpen.delete(j.id); render(); }));
+    wrap.appendChild(row);
+    return wrap;
+  }
+
   // The cover letter reuses wording from your recent letters: what repeats, and a one-click fresh rewrite.
   function letterReuseBox(j) {
     var lr = j.docs.letterReuse, box = el('div');
@@ -781,7 +818,7 @@ export const PAGE = String.raw`<!doctype html>
           extra.push(r);
         } else {
           var tailoring = d.tasks.some(function (t) { return t.kind === 'tailor' && !t.done && t.jobIds.indexOf(j.id) >= 0; }) || (d.pipeline && d.pipeline.stage === 'tailoring');
-          if (tailoring) extra.push(working(j.reason && j.reason.indexOf('redo:') === 0 ? 'Tailoring again:' + j.reason.slice(5) : 'Writing the CV and cover letter, then fact-checking them'));
+          if (tailoring) extra.push(working(j.reason && j.reason.indexOf('redo:') === 0 ? 'Tailoring again:' + j.reason.slice(5) : j.reason && j.reason.indexOf('edit:') === 0 ? 'Editing, then fact-checking:' + j.reason.slice(5) : 'Writing the CV and cover letter, then fact-checking them'));
           else {
             extra.push(el('p', 'note', 'Picked, waiting for the Tailor.'));
             var r2 = el('div', 'row');
@@ -818,12 +855,13 @@ export const PAGE = String.raw`<!doctype html>
           after.push(rep);
         }
         var row = el('div', 'row');
-        row.appendChild(btn('Redo with a note', 'small', function () { ui.redoOpen.add(j.id); render(); }));
+        row.appendChild(btn('Edit', 'small', function () { ui.redoOpen.delete(j.id); ui.editOpen.add(j.id); render(); }));
+        row.appendChild(btn('Redo with a note', 'small', function () { ui.editOpen.delete(j.id); ui.redoOpen.add(j.id); render(); }));
         row.appendChild(btn('Reject', 'small danger', function () {
           if (!confirm('Reject #' + j.id + ' ' + j.company + '? You will not apply.')) return;
           post('reject', { ids: [j.id] }).then(function () { ui.approve.delete(j.id); toast('Rejected #' + j.id + '.'); }, fail);
         }));
-        after.push(cardActions([row, redoBox(j), linkBox(j, 'ready')]));
+        after.push(cardActions([row, editBox(j), redoBox(j), linkBox(j, 'ready')]));
         var tags = docTags(j);
         if (j.manualOnly) {
           var mo = el('span', 'tag', 'Apply yourself: ' + j.manualOnly.site);

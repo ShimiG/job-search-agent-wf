@@ -1,15 +1,15 @@
 import { withJob, type CostMeter } from '../llm/cost.ts';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { MasterCv } from '../config.ts';
 import type { ApplicationRecord, JobStore } from '../db/store.ts';
 import { detectLanguage } from '../pipeline/language.ts';
-import type { JobRow } from '../types.ts';
+import type { EditScope, JobRow } from '../types.ts';
 import { TAILOR_INPUT_STATUSES } from '../types.ts';
 import type { Logger } from '../util/logger.ts';
 import type { ClaimVerifier, DraftInput, RecentLetter, TailorWriter } from './llm.ts';
 import { documentNames, renderCvHtml, renderLetterHtml, writeText, type PdfEngine } from './render.ts';
-import { SUPPORTED_LANGUAGES, type Issue, type OutputLanguage, type TailorConfig, type TailoredContent, type VerificationReport } from './schema.ts';
+import { SUPPORTED_LANGUAGES, type Draft, type Issue, type OutputLanguage, type TailorConfig, type TailoredContent, type VerificationReport } from './schema.ts';
 import { formatCoverage, keywordCoverage } from './keywords.ts';
 import { checkPdfText, pageText, pdfTextMessage, pdfTextOk } from './pdf-text.ts';
 import { formatStyleNotes, styleNotes } from './style.ts';
@@ -50,16 +50,62 @@ function missingVerdicts(claims: Claim[], returned: Set<string>): Issue[] {
     .map((c) => ({ severity: 'warning' as const, where: c.id, message: 'the fact-checker did not return a verdict for this; read it yourself' }));
 }
 
-/** Draft → deterministic checks → LLM fact-check → one letter revision if needed. */
+/** The latest version as you see it: content.json on disk (it may hold your hand edits), else the stored copy. */
+export function currentContent(store: JobStore, jobId: number): TailoredContent | null {
+  const app = store.latestApplication(jobId);
+  if (!app) return null;
+  const file = path.join(app.dir, 'content.json');
+  try {
+    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as TailoredContent;
+  } catch {
+    // Unreadable on disk: the stored copy is the same version.
+  }
+  return app.content as TailoredContent;
+}
+
+/**
+ * An edit of one document leaves the other exactly as it was, whatever the writer returned for it. The
+ * kept part still goes through every check below with the edited part, as one package.
+ */
+export function keepOutOfScope(draft: Draft, current: TailoredContent, scope: EditScope): Draft {
+  const plain = (text: string) => ({ text, sources: [] as string[] });
+  if (scope === 'cv') {
+    return { ...draft, coverLetter: { greeting: current.coverLetter.greeting, paragraphs: current.coverLetter.paragraphs.map(plain), closing: current.coverLetter.closing } };
+  }
+  if (scope === 'letter') {
+    return {
+      ...draft,
+      headline: current.headline,
+      summary: plain(current.summary),
+      skills: [...current.skills],
+      experience: structuredClone(current.experience),
+      projects: structuredClone(current.projects),
+      certifications: [...(current.certifications ?? [])],
+      ...(current.keywords ? { keywords: structuredClone(current.keywords) } : {}),
+    };
+  }
+  return draft;
+}
+
+/**
+ * Draft → deterministic checks → LLM fact-check → one letter revision if needed. With an edit note
+ * (job.tailorEdit), the draft is the latest version edited by your instruction, and it goes through
+ * the very same checks.
+ */
 export async function produceContent(job: JobRow, deps: TailorDeps): Promise<{ content: TailoredContent; report: VerificationReport }> {
   const { cv, cfg, writer, verifier } = deps;
   const now = (deps.clock ?? (() => new Date()))();
   const langs = decideLanguages(job, cfg);
+  const current = job.tailorFeedback && job.tailorEdit ? currentContent(deps.store, job.id) : null;
+  // An edit keeps the languages of the version it edits.
+  if (current) Object.assign(langs, { cvLanguage: current.cvLanguage, letterLanguage: current.letterLanguage });
   const recentLetters = recentLetterLines(deps.store, job.id, langs.letterLanguage, cfg.coverLetter.varyFromRecent, now);
-  const input: DraftInput = { job, cv, cfg, ...langs, feedback: job.tailorFeedback, ...(recentLetters.length ? { recentLetters } : {}) };
+  const edit = current ? { scope: job.tailorEdit!, current } : undefined;
+  const input: DraftInput = { job, cv, cfg, ...langs, feedback: job.tailorFeedback, ...(edit ? { edit } : {}), ...(recentLetters.length ? { recentLetters } : {}) };
   const postText = postingText(job);
 
-  const draft = await writer.draft(input);
+  const written = await writer.draft(input);
+  const draft = edit ? keepOutOfScope(written, edit.current, edit.scope) : written;
   const { body, issues } = normalizeDraft(draft, cv, cfg, langs.letterLanguage);
   const first = factCheck(body, cv, postText, langs.cvLanguage, cfg);
   issues.push(...first.issues);

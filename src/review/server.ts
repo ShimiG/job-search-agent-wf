@@ -30,7 +30,7 @@ import { manualOnly } from '../submit/manual.ts';
 import { markSubmitted } from '../submit/run.ts';
 import { MODEL_SOURCES, SubmitFileSchema, type PlannedAnswer, type SubmitMode } from '../submit/schema.ts';
 import { TailorConfigSchema, type VerificationReport } from '../tailor/schema.ts';
-import type { JobRow } from '../types.ts';
+import { EDIT_SCOPES, type JobRow } from '../types.ts';
 import { redoNote } from '../tailor/keywords.ts';
 import { similarityRedoNote } from '../tailor/similarity.ts';
 import { pdfTextMessage, pdfTextOk } from '../tailor/pdf-text.ts';
@@ -610,6 +610,27 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
     const { langgraph: up } = await connection();
     await startTailor(up, [id], mode);
     return { redo: id };
+  },
+
+  /**
+   * Edit the latest CV and/or cover letter by your instruction ("make the summary shorter"). It runs
+   * through the Tailor like a redo, with the same rules and fact-check, but starts from the version
+   * you're looking at instead of writing a new one, and leaves the document you didn't pick as it is.
+   */
+  async edit(body) {
+    const { id, note, scope, mode } = z
+      .object({ id: z.number().int().positive(), note: z.string().trim().min(3).max(2000), scope: z.enum(EDIT_SCOPES).default('both'), mode: Mode })
+      .parse(body);
+    withStore((store) => {
+      const job = store.get(id);
+      if (!job || !['tailored', 'tailor_error', 'approved'].includes(job.status)) throw new Error(`#${id} can't be edited (${job?.status ?? 'not found'})`);
+      if (!store.latestApplication(id)) throw new Error(`#${id} has no CV or cover letter to edit yet`);
+      store.setTailorFeedback(id, note, scope);
+      store.setStatus(id, 'selected', `edit: ${note}`, 'user', new Date().toISOString());
+    });
+    const { langgraph: up } = await connection();
+    await startTailor(up, [id], mode);
+    return { edit: id, scope };
   },
 
   /**
