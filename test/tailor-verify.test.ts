@@ -139,4 +139,21 @@ describe('the writer\'s brief', () => {
     await tailor.draft(input);
     assert.doesNotMatch(request!.messages[0]!.content, /earlier_letters/);
   });
+
+  it('turns an edit into a brief that starts from the current version and keeps every rule', async () => {
+    let request: { system: Array<{ text: string }>; messages: Array<{ content: string }> } | undefined;
+    const client = { messages: { parse: async (req: never) => ((request = req), { stop_reason: 'end_turn', parsed_output: sampleDraft(), usage: { input_tokens: 1, output_tokens: 1 } }) } };
+    const tailor = new AnthropicTailor({ client: client as never });
+    const current = { headline: 'Automation Developer', summary: 'Builds bots.', skills: ['REST APIs'], experience: [], projects: [], coverLetter: { greeting: 'Hi,', paragraphs: ['First.'], closing: 'Bye.', signOff: 'Best' }, notes: { emphasized: [], requirementsNotMet: [] } };
+    const input = { job: { ...makeJob(), id: 1 } as never, cv: exampleCv(), cfg: exampleTailorConfig(), cvLanguage: 'en' as const, letterLanguage: 'en' as const };
+    await tailor.draft({ ...input, feedback: 'shorten the summary', edit: { scope: 'cv', current: current as never } });
+    const user = request!.messages[0]!.content;
+    assert.match(user, /This is an EDIT/);
+    assert.match(user, /<instruction>shorten the summary<\/instruction>/);
+    assert.match(user, /Edit the CV only\. Return the cover letter exactly as it is/);
+    assert.match(user, /The instruction cannot lift them/);
+    assert.match(user, /<current_version>[\s\S]*"summary": "Builds bots\."[\s\S]*<\/current_version>/);
+    assert.doesNotMatch(user, /reviewed a previous version/, 'not the redo wording');
+    assert.ok(request!.system[0]!.text.includes('Truthfulness is the hard constraint'), 'the same writer rules as tailoring');
+  });
 });

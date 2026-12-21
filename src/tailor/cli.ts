@@ -8,7 +8,7 @@ import { withCertificates } from '../cv/certificates.ts';
 import { JobStore } from '../db/store.ts';
 import { CostMeter, formatDollars } from '../llm/cost.ts';
 import { sweepAppliedListings } from '../pipeline/applied.ts';
-import type { JobStatus } from '../types.ts';
+import { EDIT_SCOPES, type EditScope, type JobStatus } from '../types.ts';
 import { createLogger } from '../util/logger.ts';
 import { AnthropicTailor } from './llm.ts';
 import { launchPdfEngine, type PdfEngine } from './render.ts';
@@ -26,6 +26,8 @@ Commands:
   open <job-id>                  Open the latest CV and cover letter
   approve <job-id> [--force]     Mark ready for the Submitter (--force if items still need review)
   redo <job-id> --note "..."     Regenerate with your instructions ("lead with the integration work")
+  edit <job-id> --note "..." [--only cv|letter]
+                                 Edit the latest version by your instructions, same rules and fact-check
   reject <job-id>                Not applying after all (status → dismissed)
   render <job-id>                Re-render after you edit content.json by hand
 `;
@@ -64,6 +66,7 @@ async function main() {
       'no-pdf': { type: 'boolean' },
       force: { type: 'boolean' },
       note: { type: 'string' },
+      only: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -147,7 +150,8 @@ async function main() {
 
     case 'approve':
     case 'reject':
-    case 'redo': {
+    case 'redo':
+    case 'edit': {
       const id = parseId(args[0]);
       const db = store();
       try {
@@ -168,6 +172,15 @@ async function main() {
           db.setStatus(id, 'dismissed', 'rejected at review', 'user', now);
           sweepAppliedListings(db, now);
           console.log(`#${id}: dismissed.`);
+        } else if (command === 'edit') {
+          if (!values.note) throw new ConfigError('Say what to change: edit <id> --note "shorten the summary to two sentences"');
+          const scope = (values.only ?? 'both') as EditScope;
+          if (!EDIT_SCOPES.includes(scope)) throw new ConfigError('--only takes "cv" or "letter" (leave it out to edit both)');
+          if (!['tailored', 'tailor_error', 'approved'].includes(job.status)) throw new ConfigError(`#${id} is "${job.status}".`);
+          if (!db.latestApplication(id)) throw new ConfigError(`#${id} has no tailored version to edit yet.`);
+          db.setTailorFeedback(id, values.note, scope);
+          db.setStatus(id, 'selected', `edit: ${values.note}`, 'user', now);
+          console.log(`#${id}: queued for an edit of v${db.latestApplication(id)!.version}. Run: npm run tailor -- run --job ${id}`);
         } else {
           if (!values.note) throw new ConfigError('Say what to change: redo <id> --note "lead with the integration work"');
           if (!['tailored', 'tailor_error', 'approved'].includes(job.status)) throw new ConfigError(`#${id} is "${job.status}".`);

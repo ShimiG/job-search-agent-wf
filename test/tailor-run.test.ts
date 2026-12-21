@@ -172,6 +172,58 @@ describe('runTailor', () => {
     assert.match(app.dir, /v2$/);
   });
 
+  it('edits the latest version by your instruction, through the same checks, keeping the other document', async () => {
+    await runTailor(deps());
+    const v1 = store.latestApplication(jobId)!.content as TailoredContent;
+    store.setTailorFeedback(jobId, 'add Kubernetes and a team lead bullet', 'cv');
+    store.setStatus(jobId, 'selected', 'edit: add Kubernetes', 'user', '2026-10-15T10:00:00Z');
+    // The writer "follows" the instruction with claims your CV doesn't back, and rewrites the letter it was told to keep.
+    const edited = () => ({ ...sampleDraft(), coverLetter: { greeting: 'Yo,', paragraphs: [{ text: 'A brand new letter.', sources: [] }], closing: 'Later.' } });
+    const writer = new FakeWriter(edited, fixLetter);
+    await runTailor(deps({ writer }));
+
+    assert.equal(writer.drafts[0]!.feedback, 'add Kubernetes and a team lead bullet');
+    assert.equal(writer.drafts[0]!.edit!.scope, 'cv');
+    assert.deepEqual(writer.drafts[0]!.edit!.current.coverLetter, v1.coverLetter, 'the writer starts from the version you saw');
+    const app = store.latestApplication(jobId)!;
+    assert.equal(app.version, 2);
+    const v2 = app.content as TailoredContent;
+    assert.deepEqual(v2.coverLetter.paragraphs, v1.coverLetter.paragraphs, 'a CV-only edit leaves the letter as it was');
+    assert.equal(v2.coverLetter.greeting, v1.coverLetter.greeting);
+    assert.ok(!JSON.stringify(v2.experience).includes('Led a team'), 'the tailoring rules still revert an unbacked claim');
+    assert.ok(!v2.skills.includes('Kubernetes'), 'a skill your CV does not list stays out');
+    assert.equal((app.verification as VerificationReport).llmChecked, true, 'fact-checked like a fresh draft');
+    const job = store.get(jobId)!;
+    assert.equal(job.status, 'tailored');
+    assert.equal(job.tailorFeedback, null);
+    assert.equal(job.tailorEdit, null);
+  });
+
+  it('a letter-only edit keeps the CV exactly as it was', async () => {
+    await runTailor(deps());
+    const v1 = store.latestApplication(jobId)!.content as TailoredContent;
+    store.setTailorFeedback(jobId, 'warmer opening', 'letter');
+    store.setStatus(jobId, 'selected', 'edit: warmer opening', 'user', '2026-10-15T10:00:00Z');
+    const edited = () => ({ ...sampleDraft(), headline: 'Chief AI Officer', skills: ['Kubernetes'] });
+    await runTailor(deps({ writer: new FakeWriter(edited, fixLetter) }));
+    const v2 = store.latestApplication(jobId)!.content as TailoredContent;
+    assert.equal(v2.headline, v1.headline);
+    assert.deepEqual(v2.skills, v1.skills);
+    assert.deepEqual(v2.experience, v1.experience);
+    assert.deepEqual(v2.projects, v1.projects);
+  });
+
+  it('a redo after a pending edit starts over', async () => {
+    await runTailor(deps());
+    store.setTailorFeedback(jobId, 'shorter', 'cv');
+    store.setTailorFeedback(jobId, 'lead with integrations');
+    assert.equal(store.get(jobId)!.tailorEdit, null);
+    store.setStatus(jobId, 'selected', 'redo', 'user', '2026-10-15T10:00:00Z');
+    const writer = new FakeWriter(sampleDraft, fixLetter);
+    await runTailor(deps({ writer }));
+    assert.equal(writer.drafts[0]!.edit, undefined);
+  });
+
   it('records failures as tailor_error and retries them next run', async () => {
     const broken = new FakeWriter(() => {
       throw new Error('API overloaded');

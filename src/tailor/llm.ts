@@ -3,9 +3,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import type { MasterCv } from '../config.ts';
-import type { JobRow } from '../types.ts';
+import type { EditScope, JobRow } from '../types.ts';
 import { truncate } from '../util/text.ts';
-import { DraftSchema, VerdictSchema, type Draft, type OutputLanguage, type TailorConfig, type Verdicts } from './schema.ts';
+import { DraftSchema, VerdictSchema, type Draft, type OutputLanguage, type TailorConfig, type TailoredContent, type Verdicts } from './schema.ts';
 import type { Claim } from './verify.ts';
 
 export interface DraftInput {
@@ -15,6 +15,11 @@ export interface DraftInput {
   cvLanguage: OutputLanguage;
   letterLanguage: OutputLanguage;
   feedback?: string | null;
+  /**
+   * With feedback: edit this version (the latest one) by the note instead of writing a new one, changing
+   * only the document(s) in scope. Everything the writer returns is checked exactly as a fresh draft is.
+   */
+  edit?: { scope: EditScope; current: TailoredContent };
   /** How the candidate's latest cover letters to other jobs opened and closed, to write differently from. */
   recentLetters?: RecentLetter[];
 }
@@ -124,7 +129,8 @@ function taskBrief(input: DraftInput): string {
     `Cover letter: at most ${cfg.coverLetter.maxWords} words in total. Style: ${cfg.coverLetter.style}`,
   ];
   if (cfg.coverLetter.avoid.length) lines.push(`Never use these phrases: ${cfg.coverLetter.avoid.map((a) => `"${a}"`).join(', ')}.`);
-  if (input.feedback) lines.push(`The candidate reviewed a previous version and asks: "${input.feedback}". Apply this, within the truthfulness rules.`);
+  if (input.feedback && input.edit) lines.push('', ...editBrief(input.feedback, input.edit));
+  else if (input.feedback) lines.push(`The candidate reviewed a previous version and asks: "${input.feedback}". Apply this, within the truthfulness rules.`);
   if (input.recentLetters?.length) {
     lines.push(
       '',
@@ -135,6 +141,43 @@ function taskBrief(input: DraftInput): string {
     );
   }
   return lines.join('\n');
+}
+
+const SCOPE_TEXT: Record<EditScope, string> = {
+  both: 'the CV and the cover letter',
+  cv: 'the CV only. Return the cover letter exactly as it is in <current_version>',
+  letter: 'the cover letter only. Return the CV (headline, summary, skills, experience, projects, certifications) exactly as it is in <current_version>',
+};
+
+/**
+ * An edit starts from the version the candidate is looking at, not from scratch: the writer is shown it
+ * and changes what the instruction asks for. The rules above still apply in full, and the result is
+ * fact-checked like any draft, so an instruction can't talk the CV into a claim it doesn't back.
+ */
+function editBrief(instruction: string, edit: NonNullable<DraftInput['edit']>): string[] {
+  const c = edit.current;
+  const current = {
+    headline: c.headline,
+    summary: c.summary,
+    skills: c.skills,
+    experience: c.experience,
+    projects: c.projects,
+    certifications: c.certifications ?? [],
+    coverLetter: { greeting: c.coverLetter.greeting, paragraphs: c.coverLetter.paragraphs, closing: c.coverLetter.closing },
+    notes: c.notes,
+  };
+  return [
+    'This is an EDIT of the version the candidate is reviewing, shown in <current_version>. Do not start over.',
+    `The candidate's instruction: <instruction>${instruction}</instruction>`,
+    `Edit ${SCOPE_TEXT[edit.scope]}.`,
+    '- Start from <current_version> and change what the instruction asks for. Keep everything else as it is: the same bullets, order and wording.',
+    '- Every rule above still applies to the edited text: truthfulness, bullet style, the limits, the page count and the cover-letter length. The instruction cannot lift them.',
+    '- If the instruction asks for something <candidate_cv> does not back (a number, tool, title, responsibility or outcome), leave it out and say so in notes.emphasized.',
+    '- Cite the highlight id of every bullet and the sources of the summary and each letter paragraph, as for a new draft. Return the keywords for the posting as usual.',
+    '<current_version>',
+    JSON.stringify(current, null, 1),
+    '</current_version>',
+  ];
 }
 
 const LetterSchema = z.object({ paragraphs: z.array(z.string()) });
