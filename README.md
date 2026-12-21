@@ -96,6 +96,8 @@ picked up from their confirmation emails, so Scout never shows you those jobs ag
 | `REVIEW_PORT`, `LANGGRAPH_URL` | Defaults 4100 and `http://127.0.0.1:2024`. |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn` or `error`: how much the agents print. |
 | `LOG_TO_FILE=false`, `LOG_KEEP_DAYS` | Turns off the log files in `data/logs/`, or keeps them longer than 30 days (see [Logs](#logs)). |
+| `AXIOM_TOKEN`, `AXIOM_DATASET` | Also send log lines to Axiom, to search them online (see [Logs in Axiom](#logs-in-axiom)). Off when either is empty. |
+| `AXIOM_URL`, `AXIOM_LEVEL`, `AXIOM_APP`, `AXIOM_SKIP_AGENTS` | Axiom edge deployment (default US East), lowest level sent (default `info`), the `app` field (default `job-agents`), and agents kept off Axiom (default `archiver`). |
 
 ### Projects in your CV
 
@@ -378,6 +380,36 @@ grep '"level":"error"\|"level":"warn"' data/logs/$(date -u +%F).jsonl
 Files older than 30 days are deleted when an agent starts (`LOG_KEEP_DAYS` changes that);
 `LOG_TO_FILE=false` turns the file off. The logs name jobs and companies and stay in `data/`, which is
 git-ignored.
+
+#### Logs in Axiom
+
+The same lines can also go to [Axiom](https://axiom.co), whose free plan is plenty for this, so you can
+search them online and keep them after the local files are pruned. It's off until you set it up:
+
+1. Sign up at [app.axiom.co](https://app.axiom.co). When you create the organization, pick the region
+   (US East or EU Central): it can't be changed later.
+2. **Datasets → New dataset**, and name it, e.g. `job-agents`.
+3. **Settings → API tokens → New API token**. Under Permissions pick **Basic**, and under Dataset access
+   allow ingest into that dataset only. Copy the token (it's shown once).
+4. In `.env`:
+   ```bash
+   AXIOM_TOKEN=xaat-...
+   AXIOM_DATASET=job-agents
+   # only for an EU organization:
+   AXIOM_URL=https://eu-central-1.aws.edge.axiom.co
+   ```
+
+Each event is `{"_time", "level", "app", "agent", "msg", "meta"}`, at `info` and above
+(`AXIOM_LEVEL=debug` sends everything). In Axiom, open the dataset and query, for example
+`['job-agents'] | where level == "error"`. Lines are sent in batches every second and when an agent
+finishes; if Axiom can't be reached, an agent prints one warning and carries on.
+
+The lines name jobs and companies, and they leave your Mac. The Archiver's lines quote your email
+subjects, so they're kept off Axiom unless you clear `AXIOM_SKIP_AGENTS`.
+
+`src/util/axiom.ts` has no dependencies and no imports from this project: to send another Node
+project's logs to Axiom, copy it over and call `axiomFromEnv()?.send({ level, msg })`. Set `AXIOM_APP`
+in each project to tell them apart in one dataset.
 
 ## The review page
 
