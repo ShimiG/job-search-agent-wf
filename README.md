@@ -425,12 +425,15 @@ npm run review               # http://127.0.0.1:4100
 | **Sending** | The Submitter at work, and jobs you apply to yourself because they are on a site it doesn't apply on. Anything that needs you shows the reason and a screenshot, with **Open it in the browser to finish**, **Find the company's application page** (alert jobs) or **I applied myself**. |
 | **Applied** | Every application in play, sent by the Submitter or by you: its stage (read from your email by the Archiver, or set by you), replies, things you're asked to do, its CV and cover letter, and every answer Claude wrote on the form. **Check email now** runs the Archiver. An application moves to **Settings → Archive** 30 days after you applied (whatever its stage), when you set its stage to Rejected yourself, or with **Send to archive**. A rejection read from email alone doesn't move it. |
 | **Below cutoff** | Jobs that scored under your cutoff, in case one deserves a look. Cards have the same **I applied myself**. |
-| **Stats** | How your applications are doing: replies, interviews, applications per week, how many were sent with this tool and how many by you, callback rates by source and by score, and what Claude has cost. |
+| **Stats** | How your applications are doing: replies, interviews, applications per week, how many were sent with this tool and how many by you, callback rates by source and by score, why you rejected applications before sending them, and what Claude has cost. |
 | **Settings** | The shortlist's minimum score, **Review before sending**, your CV and certificates, and the **Archive**: applications moved out of Applied (**Back to Applied** returns one, even one older than 30 days), and picked jobs never sent. |
 
 **Remove** on any card (Shortlist, Below cutoff, Tailoring, Sending; it's **Reject** in Ready to send)
 takes the job off every list, whatever stage it's at, and nothing applies to it. If the Tailor or
 Submitter was working on it, it stays removed. A sent application is your record: archive it instead.
+For an application you had picked (Tailoring, Ready to send, Sending), it asks for a reason first:
+**Already applied**, **No longer available** or **Changed my mind**. **Stats** counts them under
+"Applications you rejected".
 From the terminal: `npm run scout -- remove <id...>`.
 
 **Paste a link** to the company's own page for a job (from LinkedIn's Apply button, a careers site…).
@@ -857,7 +860,7 @@ npm run eval -- decisions [--no-advisor] [--all] [--model M] [--limit N]
 # Tailor
 npm run tailor -- run [--job 12,15] [--no-pdf]
 npm run tailor -- list | show <id> | open <id> | render <id>
-npm run tailor -- approve <id> [--force] | reject <id> | redo <id> --note "..."
+npm run tailor -- approve <id> [--force] | reject <id> [--reason changed_mind] | redo <id> --note "..."
 
 # Submitter
 npm run submit -- run [--mode assist|prepare|auto] [--job 12,15]

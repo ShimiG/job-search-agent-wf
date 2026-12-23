@@ -8,6 +8,7 @@ import { withCertificates } from '../cv/certificates.ts';
 import { JobStore } from '../db/store.ts';
 import { CostMeter, formatDollars } from '../llm/cost.ts';
 import { sweepAppliedListings } from '../pipeline/applied.ts';
+import { REJECT_REASON_IDS, withRejectReason, type RejectReason } from '../pipeline/rejections.ts';
 import { EDIT_SCOPES, type EditScope, type JobStatus } from '../types.ts';
 import { createLogger } from '../util/logger.ts';
 import { AnthropicTailor } from './llm.ts';
@@ -28,7 +29,8 @@ Commands:
   redo <job-id> --note "..."     Regenerate with your instructions ("lead with the integration work")
   edit <job-id> --note "..." [--only cv|letter]
                                  Edit the latest version by your instructions, same rules and fact-check
-  reject <job-id>                Not applying after all (status → dismissed)
+  reject <job-id> [--reason already_applied|no_longer_available|changed_mind]
+                                 Not applying after all (status → dismissed); the reason is counted in Stats
   render <job-id>                Re-render after you edit content.json by hand
 `;
 
@@ -66,6 +68,7 @@ async function main() {
       'no-pdf': { type: 'boolean' },
       force: { type: 'boolean' },
       note: { type: 'string' },
+      reason: { type: 'string' },
       only: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -169,7 +172,9 @@ async function main() {
           console.log(`#${id}: approved. The Submitter will pick it up.`);
         } else if (command === 'reject') {
           if (!['tailored', 'selected', 'tailor_error', 'approved'].includes(job.status)) throw new ConfigError(`#${id} is "${job.status}".`);
-          db.setStatus(id, 'dismissed', 'rejected at review', 'user', now);
+          const reason = values.reason as RejectReason | undefined;
+          if (reason && !REJECT_REASON_IDS.includes(reason)) throw new ConfigError(`--reason takes ${REJECT_REASON_IDS.join(', ')}`);
+          db.setStatus(id, 'dismissed', withRejectReason('rejected at review', reason), 'user', now);
           sweepAppliedListings(db, now);
           console.log(`#${id}: dismissed.`);
         } else if (command === 'edit') {

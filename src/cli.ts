@@ -38,6 +38,7 @@ import { appliedEmailsSource } from './sources/applications.ts';
 import { formatJobDetail, formatJobList, formatMarkdown, formatRunStats } from './output/report.ts';
 import { sweepAppliedListings } from './pipeline/applied.ts';
 import { formatOutcomeReport, outcomeReport } from './pipeline/outcomes.ts';
+import { formatRejectionReport, rejectionReport } from './pipeline/rejections.ts';
 import { runScout } from './pipeline/run.ts';
 import { formatSpendingReport, spendingReport } from './pipeline/spending.ts';
 import { createBoardAdapter } from './sources/ats.ts';
@@ -480,6 +481,8 @@ async function main() {
       const store = new JobStore(paths.db);
       try {
         console.log(formatOutcomeReport(outcomeReport(store)));
+        const rejections = formatRejectionReport(rejectionReport(store));
+        if (rejections) console.log('\n' + rejections);
         console.log('\n' + formatSpendingReport(spendingReport(store)));
       } finally {
         store.close();

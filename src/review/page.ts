@@ -2,6 +2,7 @@
 // No template literals in the client code: this whole page is one String.raw template. Its only
 // substitutions are the design tokens in the stylesheet (src/design/tokens.ts).
 import { cssVariables, DIALOG_SHADOW, FONTS } from '../design/tokens.ts';
+import { REJECT_REASONS } from '../pipeline/rejections.ts';
 
 export const PAGE = String.raw`<!doctype html>
 <html lang="en">
@@ -188,6 +189,7 @@ export const PAGE = String.raw`<!doctype html>
   dialog label { display: block; font-weight: 600; font-size: 14px; margin-top: 14px; }
   dialog label .hint { font-weight: 400; }
   dialog input[type=url] { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); margin-top: 6px; }
+  dialog select { width: 100%; margin-top: 6px; }
   dialog textarea { min-height: 180px; margin-top: 6px; }
   .settings-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
   .settings-h { font-size: 15px; font-weight: 650; margin: 26px 0 8px; color: var(--text); scroll-margin-top: 12px; }
@@ -251,6 +253,16 @@ export const PAGE = String.raw`<!doctype html>
   <p class="note" id="addNote"></p>
   <p class="add-error" id="addError" role="alert" hidden></p>
   <div class="row" id="addButtons"></div>
+</dialog>
+<dialog id="rejectDlg" aria-labelledby="rejectTitle">
+  <h2 id="rejectTitle"></h2>
+  <p class="note" id="rejectNote"></p>
+  <label for="rejectReason">Reason</label>
+  <select id="rejectReason">
+    <option value="">Choose a reason…</option>
+    ${Object.entries(REJECT_REASONS).map(([id, label]) => `<option value="${id}">${label}</option>`).join('\n    ')}
+  </select>
+  <div class="row" id="rejectButtons"></div>
 </dialog>
 <script>
 (function () {
@@ -520,13 +532,35 @@ export const PAGE = String.raw`<!doctype html>
     });
   }
 
-  // "applied": also offer "I applied myself", for a job you haven't sent through the Tailor and Submitter.
-  function removeRow(j, applied) {
+  // Asks why before an application you picked is dropped, so Stats can count the reasons. Nothing is
+  // preselected: a default would be clicked through and make the counts meaningless.
+  function askReason(verb, j, done) {
+    var dlg = $('rejectDlg'), sel = $('rejectReason'), row = $('rejectButtons');
+    $('rejectTitle').textContent = verb + ' #' + j.id + ' ' + j.company + '?';
+    $('rejectNote').textContent = j.title + '. It leaves every list and is not applied to.';
+    sel.value = '';
+    row.textContent = '';
+    row.appendChild(el('span', 'spacer'));
+    row.appendChild(btn('Cancel', '', function () { dlg.close(); }));
+    var go = btn(verb, 'danger', function () { dlg.close(); done(sel.value); });
+    go.disabled = true;
+    row.appendChild(go);
+    sel.onchange = function () { go.disabled = !sel.value; };
+    dlg.showModal();
+    sel.focus();
+  }
+
+  // "posting": a job you haven't picked yet. It also offers "I applied myself", and asks no reason:
+  // the reasons are for applications.
+  function removeRow(j, posting) {
     var row = el('div', 'row');
-    if (applied) row.appendChild(appliedButton(j, true));
+    if (posting) row.appendChild(appliedButton(j, true));
     row.appendChild(btn('Remove', 'small danger', function () {
-      if (!confirm('Remove #' + j.id + ' ' + j.company + ' — ' + j.title + '? It leaves every list and is not applied to.')) return;
-      post('remove', { id: j.id }).then(function () { ui.picked.delete(j.id); ui.approve.delete(j.id); toast('Removed #' + j.id + '.'); }, fail);
+      var remove = function (reason) {
+        post('remove', { id: j.id, reason: reason }).then(function () { ui.picked.delete(j.id); ui.approve.delete(j.id); toast('Removed #' + j.id + '.'); }, fail);
+      };
+      if (!posting) return askReason('Remove', j, remove);
+      if (confirm('Remove #' + j.id + ' ' + j.company + ' — ' + j.title + '? It leaves every list and is not applied to.')) remove();
     }));
     return row;
   }
@@ -859,8 +893,9 @@ export const PAGE = String.raw`<!doctype html>
         row.appendChild(btn('Edit', 'small', function () { ui.redoOpen.delete(j.id); ui.editOpen.add(j.id); render(); }));
         row.appendChild(btn('Redo with a note', 'small', function () { ui.editOpen.delete(j.id); ui.redoOpen.add(j.id); render(); }));
         row.appendChild(btn('Reject', 'small danger', function () {
-          if (!confirm('Reject #' + j.id + ' ' + j.company + '? You will not apply.')) return;
-          post('reject', { ids: [j.id] }).then(function () { ui.approve.delete(j.id); toast('Rejected #' + j.id + '.'); }, fail);
+          askReason('Reject', j, function (reason) {
+            post('reject', { ids: [j.id], reason: reason }).then(function () { ui.approve.delete(j.id); toast('Rejected #' + j.id + '.'); }, fail);
+          });
         }));
         after.push(cardActions([row, editBox(j), redoBox(j), linkBox(j, 'ready')]));
         var tags = docTags(j);
@@ -1014,7 +1049,7 @@ export const PAGE = String.raw`<!doctype html>
     rates.classList.add('four');
     head.appendChild(rates);
     root.appendChild(head);
-    if (!rows.length) { root.appendChild(el('p', 'empty', 'No applications sent yet.')); return; }
+    if (!rows.length) { root.appendChild(el('p', 'empty', 'No applications sent yet.')); rejectionPanel(root, a.rejections); return; }
 
     var funnel = el('div', 'panel');
     funnel.appendChild(el('h2', null, 'How far applications got'));
@@ -1068,7 +1103,18 @@ export const PAGE = String.raw`<!doctype html>
     wk.appendChild(el('h2', null, 'Applications per week'));
     wk.appendChild(bars(perWeek));
     root.appendChild(wk);
+    rejectionPanel(root, a.rejections);
     root.appendChild(spendingPanel(a.spending));
+  }
+
+  // Applications you picked, then rejected or removed before they were sent. Not the "Rejected" above: that's the company's answer.
+  function rejectionPanel(root, r) {
+    if (!r || !r.total) return;
+    var p = el('div', 'panel');
+    p.appendChild(el('h2', null, 'Applications you rejected'));
+    p.appendChild(el('p', 'note', r.total + (r.total === 1 ? ' job' : ' jobs') + ' you picked, then decided not to send, by the reason you gave. Not counted as applied, or in the company rejections above.'));
+    p.appendChild(bars(r.byReason.map(function (x) { return [x.label, x.jobs, '']; })));
+    root.appendChild(p);
   }
 
   function rate(x) { return x === null ? '–' : pct(x); }

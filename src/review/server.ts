@@ -22,6 +22,7 @@ import { sweepAppliedListings } from '../pipeline/applied.ts';
 import { jobsInBatches } from '../pipeline/batch.ts';
 import { addManualJob } from '../pipeline/manual.ts';
 import { outcomeReport, WAITING_DAYS } from '../pipeline/outcomes.ts';
+import { REJECT_REASON_IDS, rejectionReport } from '../pipeline/rejections.ts';
 import { placeByScore, resortByCutoff } from '../pipeline/run.ts';
 import { spendingReport } from '../pipeline/spending.ts';
 import { saveShortlistCutoff, shortlistCutoff } from '../settings.ts';
@@ -470,6 +471,8 @@ function applicationsView() {
       // For Stats: the same applications by where Scout found them and by score, and what Claude has cost.
       breakdown: { ...outcomeReport(store, now), waitingDays: WAITING_DAYS },
       spending: spendingReport(store, now),
+      // For Stats: applications you picked, then decided not to send, by the reason you gave.
+      rejections: rejectionReport(store),
     };
   });
 }
@@ -614,8 +617,8 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
 
   /** "Remove" on a card: the job leaves every list, whatever stage it's at. */
   async remove(body) {
-    const { id } = z.object({ id: z.number().int().positive() }).parse(body);
-    return withStore((store) => removeJob(store, id));
+    const { id, reason } = z.object({ id: z.number().int().positive(), reason: z.enum(REJECT_REASON_IDS).optional() }).parse(body);
+    return withStore((store) => removeJob(store, id, undefined, reason));
   },
 
   async dismiss(body) {
@@ -641,8 +644,8 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
   },
 
   async reject(body) {
-    const { ids } = z.object({ ids: Ids.min(1) }).parse(body);
-    return withStore((store) => applyReview(store, { reject: ids }));
+    const { ids, reason } = z.object({ ids: Ids.min(1), reason: z.enum(REJECT_REASON_IDS).optional() }).parse(body);
+    return withStore((store) => applyReview(store, { reject: ids, reason }));
   },
 
   async redo(body) {

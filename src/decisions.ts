@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { JobStore } from './db/store.ts';
 import { sweepAppliedListings } from './pipeline/applied.ts';
+import { REJECT_REASON_IDS, withRejectReason, type RejectReason } from './pipeline/rejections.ts';
 import { parkManualOnly } from './submit/manual.ts';
 import type { VerificationReport } from './tailor/schema.ts';
 import type { JobStatus } from './types.ts';
@@ -29,6 +30,8 @@ export const ReviewAnswerSchema = parsed(
   z.object({
     approve: Ids,
     reject: Ids,
+    /** Why, for everything in `reject`; counted in Stats. */
+    reason: z.enum(REJECT_REASON_IDS).optional(),
     force: z.boolean().default(false),
     /** Submitter mode for what you approve; overrides the one the pipeline run started with. */
     mode: z.enum(['prepare', 'assist', 'auto']).optional(),
@@ -71,7 +74,7 @@ export function applyReview(
   store: JobStore,
   answer: z.input<typeof ReviewAnswerSchema>,
 ): { approved: number[]; manual: number[]; skipped: Skipped[]; mode?: 'prepare' | 'assist' | 'auto' } {
-  const { approve, reject, force, mode } = ReviewAnswerSchema.parse(answer);
+  const { approve, reject, reason, force, mode } = ReviewAnswerSchema.parse(answer);
   const skipped: Skipped[] = [];
   const now = new Date().toISOString();
   const approved: number[] = [];
@@ -92,7 +95,7 @@ export function applyReview(
     if (parkManualOnly(store, store.get(id)!, now)) manual.push(id);
     else approved.push(id);
   }
-  const rejected = move(store, reject, 'dismissed', ['tailored', 'selected', 'tailor_error', 'approved'], 'rejected at review', skipped);
+  const rejected = move(store, reject, 'dismissed', ['tailored', 'selected', 'tailor_error', 'approved'], withRejectReason('rejected at review', reason), skipped);
   if (rejected.length) sweepAppliedListings(store, now);
   return { approved, manual, skipped, ...(mode ? { mode } : {}) };
 }
@@ -101,11 +104,11 @@ export function applyReview(
  * "Remove" on the review page (or "npm run scout -- remove"): the job leaves every list, whatever
  * stage it's at, and nothing applies to it. A sent application stays: that's your record, archive it.
  */
-export function removeJob(store: JobStore, id: number, now = new Date().toISOString()): { id: number; from: JobStatus } {
+export function removeJob(store: JobStore, id: number, now = new Date().toISOString(), reason?: RejectReason): { id: number; from: JobStatus } {
   const job = store.get(id);
   if (!job) throw new Error(`#${id}: not found`);
   if (job.status === 'submitted') throw new Error(`#${id} was sent: use "Send to archive" in Applied instead`);
-  if (job.status !== 'dismissed') store.setStatus(id, 'dismissed', 'removed by you', 'user', now);
+  if (job.status !== 'dismissed') store.setStatus(id, 'dismissed', withRejectReason('removed by you', reason), 'user', now);
   return { id, from: job.status };
 }
 
