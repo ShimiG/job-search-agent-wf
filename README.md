@@ -419,7 +419,7 @@ npm run review               # http://127.0.0.1:4100
 
 | Tab | What you do there |
 |---|---|
-| **Shortlist** | Matches appear as they're scored, best first, with why each fits and its gaps. Tick jobs, then **Send to Tailor** or **Dismiss**. Filter to full postings or partial ones. **I applied myself** on a card records a job you applied to on your own: it moves to Applied, and other listings of the same job are removed. |
+| **Shortlist** | Matches appear as they're scored, newest day first and best score first within a day, with why each fits and its gaps. Tick jobs, then **Send to Tailor** or **Dismiss**. Filter to full postings or partial ones. **I applied myself** on a card records a job you applied to on your own: it moves to Applied, and other listings of the same job are removed. |
 | **Tailoring** | Each picked job while its CV and cover letter are written and fact-checked. |
 | **Ready to send** | The CV and cover letter (PDF links), anything the fact-check couldn't verify, ATS keyword coverage, and the tailoring report. **Approve and send**, **Edit** (tell Claude what to change in the CV, the cover letter or both; it edits the current version under the same rules and fact-check as tailoring), **Redo with a note**, or **Reject**. |
 | **Sending** | The Submitter at work, and jobs you apply to yourself because they are on a site it doesn't apply on. Anything that needs you shows the reason and a screenshot, with **Open it in the browser to finish**, **Find the company's application page** (alert jobs) or **I applied myself**. |
@@ -478,6 +478,23 @@ separate minimum for job alerts known only by their title (empty: the same). The
 `scoring.threshold` and `scoring.partialThreshold` in `config/preferences.json`, and jobs already scored
 move onto or off your shortlist right away, without scoring anything again. Jobs you add yourself stay
 on it whatever they score.
+
+### Keeping the shortlist fresh
+
+Every second Scout run clears the shortlist and rebuilds it from what your sources list at that moment,
+so deleted postings and old alerts don't pile up. `shortlist.refreshEveryRuns` in
+`config/preferences.json` changes how often (default 2; 1 is every run, 0 never).
+
+- **Stays:** a job a source returned on that run. For alert jobs, that means an alert from the last
+  `emailAlerts.sinceDays` days (default 3) mentions it. It keeps its score, so nothing is scored twice.
+- **Goes:** a job no source returned, and one now older than `maxAgeDays`. If a later run finds a cleared
+  job listed again, it comes back with its score.
+- **Never cleared:** jobs you added yourself, jobs from a source that failed or was skipped on that run
+  (nothing says they're gone), and anything you picked, applied to or dismissed.
+
+The list is sorted by date, newest day first (for an alert job, the day its alert arrived), then by
+score. Web lookups go to the newest jobs first too. `npm run scout -- list --status filtered_out` shows
+cleared jobs with the reason.
 
 ### Review before sending
 

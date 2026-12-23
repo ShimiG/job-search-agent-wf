@@ -51,10 +51,16 @@ const employmentType: Check = (job, prefs) => {
   return hit ? fail('employment_type', `employment type: "${hit}"`) : pass;
 };
 
-const age: Check = (job, prefs, now) => {
-  if (!prefs.maxAgeDays || !job.postedAt) return pass;
+/** Why a posting is past maxAgeDays, or null when it isn't (or carries no date). */
+export function tooOld(job: Pick<NormalizedJob, 'postedAt'>, prefs: Preferences, now: Date): string | null {
+  if (!prefs.maxAgeDays || !job.postedAt) return null;
   const days = (now.getTime() - new Date(job.postedAt).getTime()) / 86_400_000;
-  return days > prefs.maxAgeDays ? fail('too_old', `posted ${Math.floor(days)} days ago (max ${prefs.maxAgeDays})`) : pass;
+  return days > prefs.maxAgeDays ? `posted ${Math.floor(days)} days ago (max ${prefs.maxAgeDays})` : null;
+}
+
+const age: Check = (job, prefs, now) => {
+  const reason = tooOld(job, prefs, now);
+  return reason ? fail('too_old', reason) : pass;
 };
 
 const location: Check = (job, prefs) => {

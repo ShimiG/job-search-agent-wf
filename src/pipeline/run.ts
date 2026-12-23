@@ -15,6 +15,7 @@ import { checkLinkedInJob, checkPostingPage, isLinkedInJob, type PageCheck } fro
 import { recordApplications, sweepAppliedListings } from './applied.ts';
 import { decideDuplicate } from './dedupe.ts';
 import { applyHardFilters } from './filters.ts';
+import { refreshShortlist, relistCleared, type RefreshStats } from './refresh.ts';
 
 export interface RunDeps {
   store: JobStore;
@@ -69,6 +70,10 @@ export interface RunStats {
   batch: BatchStats;
   /** Dollars spent on Claude this run, by what it was for (scoring, web lookups). */
   cost: { total: number; byPurpose: Partial<Record<UsagePurpose, number>> };
+  /** What the shortlist refresh took off, or null when this run wasn't one that refreshes. */
+  refresh: RefreshStats | null;
+  /** Jobs an earlier refresh cleared that a source listed again. */
+  relisted: number;
   /** Still waiting after this run hit maxJobsPerRun. */
   scoringBacklog: number;
   filterReasons: Record<string, number>;
@@ -83,6 +88,8 @@ function emptyStats(): RunStats {
     enrich: { tried: 0, found: 0, cost: 0 },
     cost: { total: 0, byPurpose: {} },
     batch: { submitted: 0, collected: 0, pending: 0 },
+    refresh: null,
+    relisted: 0,
     oldAlerts: 0,
     closedPostings: 0,
     filterReasons: {},
@@ -94,12 +101,14 @@ export async function runScout(deps: RunDeps): Promise<RunStats> {
   const clock = deps.clock ?? (() => new Date());
   const iso = () => clock().toISOString();
   const stats = emptyStats();
-  const runId = store.startRun('scout', iso());
+  const startedAt = iso();
+  const runId = store.startRun('scout', startedAt);
   deps.meter?.attach(store, runId);
 
-  await collect(deps, stats, iso);
+  const read = await collect(deps, stats, iso);
   await markApplied(deps, stats, iso);
   removeAppliedListings(deps, stats, iso);
+  refresh(deps, read, stats, startedAt, clock);
   evaluate(deps, stats, clock);
   dropOldAlertJobs(deps, stats, clock);
   if (deps.scorer) {
@@ -123,9 +132,10 @@ export async function runScout(deps: RunDeps): Promise<RunStats> {
   return stats;
 }
 
-/** Step 1: pull every source and upsert. One broken source never stops the others. */
-async function collect(deps: RunDeps, stats: RunStats, iso: () => string) {
+/** Step 1: pull every source and upsert. One broken source never stops the others. Returns the ones read in full. */
+async function collect(deps: RunDeps, stats: RunStats, iso: () => string): Promise<SourceAdapter[]> {
   const { store, logger } = deps;
+  const read: SourceAdapter[] = [];
   for (const adapter of deps.adapters) {
     const startedAt = iso();
     // A board that limits how often its feed is read is left alone until that time has passed.
@@ -147,7 +157,9 @@ async function collect(deps: RunDeps, stats: RunStats, iso: () => string) {
       });
       write();
       stats.fetched += jobs.length;
-      if (adapter.snapshotPrefix && (adapter.lastFetchComplete?.() ?? true)) {
+      const complete = adapter.lastFetchComplete?.() ?? true;
+      if (complete) read.push(adapter);
+      if (adapter.snapshotPrefix && complete) {
         stats.closed += store.markMissingAsClosed(adapter.kind, adapter.snapshotPrefix, startedAt, iso());
       }
       store.sourceSucceeded(adapter.key, jobs.length, iso());
@@ -161,6 +173,16 @@ async function collect(deps: RunDeps, stats: RunStats, iso: () => string) {
       logger.warn(`${adapter.key} failed: ${message}`);
     }
   }
+  return read;
+}
+
+/** Step 1d: on every second run (by default), the shortlist keeps only what the sources still list. See refresh.ts. */
+function refresh(deps: RunDeps, read: SourceAdapter[], stats: RunStats, startedAt: string, clock: () => Date) {
+  const { store, prefs, logger } = deps;
+  stats.refresh = refreshShortlist(store, read, prefs, startedAt, clock());
+  stats.relisted = relistCleared(store, startedAt, clock().toISOString());
+  if (stats.refresh) logger.info(`Shortlist refreshed: ${stats.refresh.cleared} job(s) no source lists any more and ${stats.refresh.tooOld} past the age limit taken off`);
+  if (stats.relisted) logger.info(`${stats.relisted} job(s) cleared earlier are listed again`);
 }
 
 /**
@@ -291,6 +313,11 @@ function evaluate(deps: RunDeps, stats: RunStats, clock: () => Date) {
         });
         stats.duplicates++;
       }
+      // Listed again after a shortlist refresh, and unchanged: the score it already has still holds.
+      if (job.score !== null) {
+        store.setStatus(job.id, placeByScore(job, job.score, prefs), `listed again, score ${job.score}`, 'scout', iso);
+        continue;
+      }
       store.setStatus(job.id, 'queued', null, 'scout', iso);
       stats.queued++;
     }
@@ -344,7 +371,7 @@ async function enrichShortlist(deps: RunDeps, enricher: Enricher, scorer: Scorer
   const { store, prefs, logger } = deps;
   if (!prefs.enrich.enabled || prefs.enrich.maxPerRun === 0) return;
   const jobs = store
-    .listByStatus(['shortlisted'])
+    .listShortlist()
     .filter((j) => j.descriptionIsPartial && !j.enrichedAt)
     .slice(0, prefs.enrich.maxPerRun);
   for (const job of jobs) {

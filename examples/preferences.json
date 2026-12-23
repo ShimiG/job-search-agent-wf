@@ -46,6 +46,7 @@
     "exclude": ["internship", "part time", "part-time", "freelance", "משרה חלקית"]
   },
   "maxAgeDays": 30,
+  "shortlist": { "refreshEveryRuns": 2 },
   "scoring": {
     "threshold": 65,
     "partialThreshold": 55,

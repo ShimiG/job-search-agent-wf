@@ -76,6 +76,12 @@ export const PreferencesSchema = z.object({
       batchAdvisorBand: scoreBand.default([40, 90]),
     })
     .default({ threshold: 65, maxJobsPerRun: 40, concurrency: 3, maxAttempts: 3, batchWaitMinutes: 60, advisorBand: [50, 80], batchAdvisorBand: [40, 90] }),
+  shortlist: z
+    .object({
+      /** Every this many Scout runs, clear the shortlist and keep only what the sources still list. 0 = never. */
+      refreshEveryRuns: z.number().int().min(0).default(2),
+    })
+    .default({ refreshEveryRuns: 2 }),
   /**
    * For shortlisted alert-email jobs (title, company and location only): search the web for the full
    * posting on the company's own site, read it in Chrome, then score it again. About 1-3 cents per lookup.

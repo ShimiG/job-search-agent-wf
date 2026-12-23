@@ -375,7 +375,7 @@ async function state() {
       scouting: scouting(store),
       // Postings sent for batch scoring whose scores haven't arrived yet.
       inBatch: jobsInBatches(store).size,
-      shortlist: store.listByStatus(['shortlisted']).map(view),
+      shortlist: store.listShortlist().map(view),
       tailoring: store.listByStatus(['selected', 'tailor_error']).map(view),
       ready: store.listByStatus(['tailored']).map((j) => ({ ...view(j), docs: documents(store, j), spent: spentOn(store, j.id) })),
       sending: store

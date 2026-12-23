@@ -301,7 +301,7 @@ type Pipeline = typeof PipelineState.State;
 
 // interrupt() replays the node from the top on resume, so the database writes come after it.
 async function pickNode(): Promise<Partial<Pipeline>> {
-  const shortlist = await withStore((store) => store.listByStatus(['shortlisted']).map(brief));
+  const shortlist = await withStore((store) => store.listShortlist().map(brief));
   if (!shortlist.length) return { picked: [] };
   const answer = interrupt({
     question: `Pick on the review page (${reviewUrl()}), or resume here with {"pick": [ids], "dismiss": [ids]}.`,

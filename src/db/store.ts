@@ -381,6 +381,9 @@ function toJobRow(r: DbJobRow): JobRow {
 
 export type UpsertOutcome = 'inserted' | 'changed' | 'unchanged';
 
+/** Why a shortlist refresh took a job off. Also how one is recognized, to bring it back if a source lists it again. */
+export const CLEARED_REASON = 'shortlist refreshed: no source lists it any more';
+
 export type Actor = 'scout' | 'user' | 'tailor' | 'submitter' | 'archiver';
 
 export class JobStore {
@@ -558,6 +561,25 @@ export class JobStore {
     return rows.map(toJobRow);
   }
 
+  /** Your shortlist, newest day first and best score first within a day. */
+  listShortlist(): JobRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM jobs WHERE status = 'shortlisted' AND closed_at IS NULL
+         ORDER BY substr(COALESCE(posted_at, first_seen_at), 1, 10) DESC, score DESC NULLS LAST, id`,
+      )
+      .all() as DbJobRow[];
+    return rows.map(toJobRow);
+  }
+
+  /** Open jobs a source returned since `sinceIso`, directly or through another listing of the same job. */
+  listedSince(sinceIso: string): Set<number> {
+    const rows = this.db
+      .prepare('SELECT COALESCE(duplicate_of, id) AS id FROM jobs WHERE last_seen_at >= @since AND closed_at IS NULL UNION SELECT id FROM jobs WHERE last_seen_at >= @since AND closed_at IS NULL')
+      .all({ since: sinceIso }) as Array<{ id: number }>;
+    return new Set(rows.map((r) => r.id));
+  }
+
   /** Jobs waiting for an LLM score, newest postings first, skipping ones that keep failing. */
   listScoringQueue(maxAttempts: number, limit: number): JobRow[] {
     const rows = this.db
@@ -650,12 +672,14 @@ export class JobStore {
 
   /**
    * Puts every Scout-owned job (except duplicates) back through filters and scoring. Jobs you added
-   * yourself skip the filters: they're only scored again.
+   * yourself skip the filters: they're only scored again. Jobs a shortlist refresh cleared stay cleared,
+   * without their old score, so one that's listed again is scored afresh.
    */
   requeueForReevaluation(now: string): number {
+    this.db.prepare(`UPDATE jobs SET score = NULL, score_json = NULL, score_attempts = 0, scored_at = NULL WHERE status = 'filtered_out' AND status_reason = ?`).run(CLEARED_REASON);
     const rows = this.db
-      .prepare(`SELECT id, source FROM jobs WHERE status IN ('filtered_out','queued','score_error','low_score','shortlisted')`)
-      .all() as Array<{ id: number; source: string }>;
+      .prepare(`SELECT id, source FROM jobs WHERE status IN ('filtered_out','queued','score_error','low_score','shortlisted') AND status_reason IS NOT ?`)
+      .all(CLEARED_REASON) as Array<{ id: number; source: string }>;
     this.db.transaction(() => {
       for (const { id, source } of rows) {
         this.setStatus(id, source === 'manual' ? 'queued' : 'discovered', 'manual re-evaluation', 'scout', now, { resetScore: true });
