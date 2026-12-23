@@ -58,7 +58,7 @@ export function formatJobDetail(job: JobRow, history: Array<{ to_status: string;
 }
 
 export function formatMarkdown(jobs: JobRow[], generatedAt: Date): string {
-  const lines = [`# Job shortlist — ${generatedAt.toISOString().slice(0, 10)}`, '', `${jobs.length} jobs, best first.`, ''];
+  const lines = [`# Job shortlist — ${generatedAt.toISOString().slice(0, 10)}`, '', `${jobs.length} jobs.`, ''];
   for (const job of jobs) {
     const s = job.scoreDetails;
     lines.push(`## ${job.score ?? '--'} · ${job.company} — ${job.title} (#${job.id})`);
@@ -88,6 +88,8 @@ export function formatRunStats(stats: RunStats): string {
     `Evaluated: ${stats.evaluated} → ${stats.filteredOut} filtered out${reasons ? ` (${reasons})` : ''}, ${stats.duplicates} duplicates, ${stats.queued} queued`,
     `Scored: ${stats.scored} → ${stats.shortlisted} shortlisted, ${stats.lowScore} below threshold, ${stats.scoreErrors} errors`,
   ];
+  if (stats.refresh) lines.push(`Shortlist refreshed: ${stats.refresh.cleared} job(s) no longer listed and ${stats.refresh.tooOld} past the age limit taken off`);
+  if (stats.relisted) lines.push(`Listed again: ${stats.relisted} job(s) an earlier refresh had cleared`);
   if (stats.closedPostings) lines.push(`Closed: ${stats.closedPostings} posting(s) no longer accepting applications`);
   if (stats.oldAlerts) lines.push(`Old alerts: ${stats.oldAlerts} LinkedIn job(s) dropped, posted long ago (estimated from job IDs)`);
   if (stats.enrich?.tried) {

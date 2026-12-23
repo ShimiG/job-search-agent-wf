@@ -1,4 +1,4 @@
-import type { JobStore, JobSummary } from '../db/store.ts';
+import { CLEARED_REASON, type JobStore, type JobSummary } from '../db/store.ts';
 import { isLocalModel, PURPOSE_LABELS, tokenCost, type UsageEntry, type UsagePurpose } from '../llm/cost.ts';
 import { origin } from '../pipeline/applied.ts';
 import { applicationOutcomes, outcomeReport, scoreBand, sourceLabel, type OutcomeReport } from '../pipeline/outcomes.ts';
@@ -326,9 +326,9 @@ export function caseStudy(store: JobStore, now = new Date()): CaseStudy {
     };
   });
 
-  // The reason a job was filtered out the last time it was.
+  // The reason a job was filtered out the last time it was. A shortlist refresh isn't a rule: those jobs had passed.
   const lastFilter = new Map<number, string | null>();
-  for (const h of history) if (h.to === 'filtered_out') lastFilter.set(h.jobId, h.reason);
+  for (const h of history) if (h.to === 'filtered_out' && h.reason !== CLEARED_REASON) lastFilter.set(h.jobId, h.reason);
   const filters = tally([...lastFilter.values()], filterReason).map(([reason, n]) => ({ reason, jobs: n }));
 
   const usage = store.usageRows();

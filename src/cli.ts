@@ -61,7 +61,7 @@ Commands:
                                --batch scores with Claude at half price, with scores usually within the hour);
                                --open-review opens the review page when jobs reach your shortlist
   list [--status s1,s2] [--all] [--limit N] [--json] [--brief] [--md]
-                               Ranked shortlist (default status: shortlisted). --md writes a Markdown file
+                               Your shortlist, newest first (default status: shortlisted). --md writes a Markdown file
   show <id>                    Full details, score breakdown and history for one job
   pick <id...>                 Send jobs to the Tailor agent (status → selected)
   dismiss <id...>              Drop jobs you don't want (status → dismissed)
@@ -192,7 +192,8 @@ function commandList(paths: Paths, values: Record<string, string | boolean | und
   const store = new JobStore(paths.db);
   try {
     const limit = values.limit ? Number(values.limit) : 50;
-    const jobs = store.listByStatus(statuses).slice(0, limit);
+    const onlyShortlist = statuses.length === 1 && statuses[0] === 'shortlisted';
+    const jobs = (onlyShortlist ? store.listShortlist() : store.listByStatus(statuses)).slice(0, limit);
     if (values.json) {
       console.log(JSON.stringify(jobs.map(({ description, ...rest }) => rest), null, 2));
     } else if (values.md) {
