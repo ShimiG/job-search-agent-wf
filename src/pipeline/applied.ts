@@ -5,6 +5,7 @@ import type { AppliedEmail } from '../sources/applications.ts';
 import { markSubmitted } from '../submit/run.ts';
 import type { JobRow, JobStatus } from '../types.ts';
 import { normalizeCompany, normalizeForMatch, normalizeTitle } from '../util/text.ts';
+import { splitReferral } from '../util/referral.ts';
 import { isSameTitle } from './dedupe.ts';
 
 export interface AppliedStats {
@@ -34,7 +35,7 @@ export const origin = (job: Pick<Listing, 'source' | 'externalId'>) => (job.sour
 export function normalizeJobUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try {
-    const url = new URL(raw);
+    const url = new URL(splitReferral(raw).plain);
     const path = url.pathname.replace(/\/+$/, '');
     if (!path) return null;
     for (const key of [...url.searchParams.keys()]) {

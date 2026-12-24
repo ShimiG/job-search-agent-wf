@@ -18,6 +18,7 @@ import {
 import { JobStore } from './db/store.ts';
 import { removeJob } from './decisions.ts';
 import { CostMeter } from './llm/cost.ts';
+import { comeetDeps } from './llm/comeet-search.ts';
 import { AnthropicEnricher } from './llm/enrich.ts';
 import { SubmitFileSchema } from './submit/schema.ts';
 import { openReviewPage } from './review/launch.ts';
@@ -42,6 +43,7 @@ import { formatRejectionReport, rejectionReport } from './pipeline/rejections.ts
 import { runScout } from './pipeline/run.ts';
 import { formatSpendingReport, spendingReport } from './pipeline/spending.ts';
 import { createBoardAdapter } from './sources/ats.ts';
+import { knownCompanies } from './sources/comeet-pages.ts';
 import type { SourceAdapter } from './sources/common.ts';
 import { DEFAULT_FEEDS, createEmailAlertAdapter } from './sources/email-alerts.ts';
 import { FetchHttp } from './sources/http.ts';
@@ -167,11 +169,12 @@ async function commandRun(paths: Paths, logger: Logger, noScore: boolean, batch 
   const store = new JobStore(paths.db);
   try {
     const scorer = cv && createScorer({ cv, prefs, model, examples: () => store.listClaudeScored(), meter });
-    const { emailAlerts } = loadJsonFile(paths.sources, SourcesSchema);
+    const sources = loadJsonFile(paths.sources, SourcesSchema);
+    const { emailAlerts } = sources;
     const applied = appliedEmailsSource(emailAlerts, imapCredentialsFromEnv());
     // The web lookup is Claude's, so it needs the API key even when scoring is local.
     const enricher = scorer && prefs.enrich.enabled && process.env.ANTHROPIC_API_KEY ? new AnthropicEnricher({ model: process.env.ENRICH_MODEL, meter, browserPath: submitBrowserPath(paths.submit) }) : undefined;
-    const stats = await runScout({ store, adapters: buildAdapters(paths, logger), http: new FetchHttp(), prefs, logger, scorer, applied, enricher, meter, batch, checkLinkedIn: emailAlerts.checkClosed ? undefined : null });
+    const stats = await runScout({ store, adapters: buildAdapters(paths, logger), http: new FetchHttp(), prefs, logger, scorer, applied, enricher, meter, batch, comeet: comeetDeps(sources, scorer ? { model: process.env.ENRICH_MODEL, meter } : null), checkLinkedIn: emailAlerts.checkClosed ? undefined : null });
     console.log('\n' + formatRunStats(stats));
     const shortlist = store.listByStatus(['shortlisted']);
     if (shortlist.length) console.log(`\n${shortlist.length} jobs on your shortlist. See them with: npm run scout -- list`);
@@ -257,6 +260,8 @@ function commandSources(paths: Paths) {
             : `ok ${h.last_success_at?.slice(0, 16).replace('T', ' ')} (${h.last_job_count} posting${h.last_job_count === 1 ? '' : 's'})`;
       console.log(`${adapter.key.padEnd(30)} ${board.company.padEnd(22)} ${state}`);
     }
+    const companies = knownCompanies(store);
+    console.log(`${'comeet search'.padEnd(30)} ${sources.comeetSearch.enabled ? `on: ${companies} compan${companies === 1 ? 'y' : 'ies'} found so far` : 'disabled'}`);
     const email = sources.emailAlerts;
     console.log(`email alerts: ${email.enabled ? `on (${(email.feeds.length ? email.feeds : DEFAULT_FEEDS).map((f) => f.name).join(', ')})` : 'off'}`);
   } finally {

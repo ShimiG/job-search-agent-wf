@@ -5,6 +5,7 @@ import type { UsageEntry } from '../llm/cost.ts';
 import { boardPhrase, JOB_BOARDS } from '../sources/job-boards.ts';
 import type { EditScope, JobRow, JobStatus, NormalizedJob, ScoreResult } from '../types.ts';
 import { isScoutOwned } from '../types.ts';
+import { splitReferral } from '../util/referral.ts';
 import { normalizeCompany, normalizeTitle, sha256 } from '../util/text.ts';
 
 /** Append-only. Each entry runs once, tracked with PRAGMA user_version. SQL, or a function for a step SQL can't express. */
@@ -205,7 +206,31 @@ const MIGRATIONS: Array<string | ((db: Database.Database) => void)> = [
     const columns = (db.pragma('table_info(jobs)') as Array<{ name: string }>).map((c) => c.name);
     if (!columns.includes('tailor_edit')) db.exec('ALTER TABLE jobs ADD COLUMN tailor_edit TEXT');
   },
+  // 13: Referral links kept apart from the job's address, and your choice to use one. Addresses saved
+  // with a referral code in them (the web lookup could do that) are cleaned.
+  (db) => {
+    const columns = (db.pragma('table_info(jobs)') as Array<{ name: string }>).map((c) => c.name);
+    if (!columns.includes('referral_url')) db.exec('ALTER TABLE jobs ADD COLUMN referral_url TEXT');
+    if (!columns.includes('use_referral')) db.exec('ALTER TABLE jobs ADD COLUMN use_referral INTEGER NOT NULL DEFAULT 0');
+    const rows = db
+      .prepare(`SELECT id, url, apply_url, posting_url FROM jobs WHERE url LIKE '%coref=%' OR apply_url LIKE '%coref=%' OR posting_url LIKE '%coref=%'`)
+      .all() as Array<{ id: number; url: string; apply_url: string | null; posting_url: string | null }>;
+    const save = db.prepare('UPDATE jobs SET url = ?, apply_url = ?, posting_url = ?, referral_url = COALESCE(referral_url, ?) WHERE id = ?');
+    for (const r of rows) {
+      const { plain: [url, apply, posting], referral } = withoutReferrals(r.url, r.apply_url, r.posting_url);
+      save.run(url, apply, posting, referral, r.id);
+    }
+  },
 ];
+
+/** These addresses without referral codes, and the referral link among them, the application page's first. */
+function withoutReferrals(url: string, applyUrl: string | null, postingUrl: string | null) {
+  const split = [url, applyUrl, postingUrl].map((u) => (u ? splitReferral(u) : { plain: u, referral: null }));
+  return {
+    plain: split.map((s) => s.plain) as [string, string | null, string | null],
+    referral: split[1]!.referral ?? split[2]!.referral ?? split[0]!.referral,
+  };
+}
 
 export interface ResponseRecord {
   id: number;
@@ -342,6 +367,8 @@ interface DbJobRow {
   tailor_edit: string | null;
   enriched_at: string | null;
   posting_url: string | null;
+  referral_url: string | null;
+  use_referral: number;
 }
 
 function toJobRow(r: DbJobRow): JobRow {
@@ -376,6 +403,8 @@ function toJobRow(r: DbJobRow): JobRow {
     tailorEdit: (r.tailor_edit as EditScope | null) ?? null,
     enrichedAt: r.enriched_at ?? null,
     postingUrl: r.posting_url ?? null,
+    referralUrl: r.referral_url ?? null,
+    useReferral: r.use_referral === 1,
   };
 }
 
@@ -439,13 +468,14 @@ export class JobStore {
       .prepare('SELECT id, content_hash, status, description_is_partial FROM jobs WHERE source = ? AND external_id = ?')
       .get(job.source, job.externalId) as { id: number; content_hash: string; status: JobStatus; description_is_partial: number } | undefined;
 
+    const { plain: [url, applyUrl], referral } = withoutReferrals(job.url, job.applyUrl ?? null, null);
     const fields = {
       company: job.company,
       title: job.title,
       location: job.location,
       workplace_type: job.workplaceType,
-      url: job.url,
-      apply_url: job.applyUrl ?? null,
+      url,
+      apply_url: applyUrl,
       description: job.description,
       description_is_partial: job.descriptionIsPartial ? 1 : 0,
       posted_at: job.postedAt ?? null,
@@ -469,9 +499,11 @@ export class JobStore {
         .run({ source: job.source, external_id: job.externalId, now, ...fields });
       const id = Number(info.lastInsertRowid);
       this.recordHistory(id, null, 'discovered', null, 'scout', now);
+      if (referral) this.offerReferral(id, referral);
       return { id, outcome: 'inserted' };
     }
 
+    if (referral) this.offerReferral(existing.id, referral);
     // The same alert email arrives on later runs too; it must not replace a full posting found since.
     if (existing.content_hash === hash || (job.descriptionIsPartial && existing.description_is_partial === 0)) {
       this.db.prepare('UPDATE jobs SET last_seen_at = ?, closed_at = NULL WHERE id = ?').run(now, existing.id);
@@ -491,6 +523,24 @@ export class JobStore {
       this.setStatus(existing.id, 'discovered', 'posting changed', 'scout', now, { resetScore: true });
     }
     return { id: existing.id, outcome: 'changed' };
+  }
+
+  /** Keeps a referral link found for a job, for you to choose. One already there stays. */
+  offerReferral(id: number, link: string): void {
+    this.db.prepare('UPDATE jobs SET referral_url = COALESCE(referral_url, ?) WHERE id = ?').run(link, id);
+  }
+
+  /** Your choice to apply through the job's referral link, or not. */
+  setUseReferral(id: number, use: boolean): void {
+    this.db.prepare('UPDATE jobs SET use_referral = ? WHERE id = ? AND referral_url IS NOT NULL').run(use ? 1 : 0, id);
+  }
+
+  /** Open jobs from this board with no referral link yet. */
+  withoutReferral(source: string, prefix: string): JobRow[] {
+    const rows = this.db
+      .prepare('SELECT * FROM jobs WHERE source = ? AND substr(external_id, 1, ?) = ? AND referral_url IS NULL AND closed_at IS NULL')
+      .all(source, prefix.length, prefix) as DbJobRow[];
+    return rows.map(toJobRow);
   }
 
   /** After a full board snapshot, anything from that board we didn't see this run is closed. */
@@ -647,6 +697,8 @@ export class JobStore {
     }
     const job = this.get(id);
     if (!job) return;
+    const { plain: [, applyUrl, postingUrl], referral } = withoutReferrals('', found.applyUrl ?? null, found.postingUrl);
+    if (referral) this.offerReferral(id, referral);
     const location = found.location || job.location;
     const workplaceType = found.workplaceType && found.workplaceType !== 'unknown' ? found.workplaceType : job.workplaceType;
     const hash = sha256([job.title, job.company, location, workplaceType, found.description].join('\u0000'));
@@ -656,12 +708,14 @@ export class JobStore {
            location = ?, workplace_type = ?, content_hash = ?, enriched_at = ?, score = NULL, score_json = NULL,
            scored_at = NULL, updated_at = ?, posted_at = COALESCE(?, posted_at) WHERE id = ?`,
       )
-      .run(found.description, found.postingUrl, found.applyUrl ?? null, location, workplaceType, hash, now, now, found.postedAt ?? null, id);
+      .run(found.description, postingUrl, applyUrl, location, workplaceType, hash, now, now, found.postedAt ?? null, id);
   }
 
   /** The company's own application page for a job found through an alert: where the Submitter applies. */
   setApplyUrl(id: number, url: string, now: string): void {
-    this.db.prepare('UPDATE jobs SET apply_url = ?, enriched_at = COALESCE(enriched_at, ?), updated_at = ? WHERE id = ?').run(url, now, now, id);
+    const { plain, referral } = splitReferral(url);
+    this.db.prepare('UPDATE jobs SET apply_url = ?, enriched_at = COALESCE(enriched_at, ?), updated_at = ? WHERE id = ?').run(plain, now, now, id);
+    if (referral) this.offerReferral(id, referral);
   }
 
   /** A posting that stopped taking applications leaves every list, with the reason in its history. */
@@ -689,7 +743,8 @@ export class JobStore {
   }
 
   /** A job whose link, application page or full posting is this URL. */
-  findByUrl(url: string): JobRow | undefined {
+  findByUrl(link: string): JobRow | undefined {
+    const url = splitReferral(link).plain;
     const row = this.db
       .prepare('SELECT * FROM jobs WHERE url = ? OR apply_url = ? OR posting_url = ? ORDER BY id DESC LIMIT 1')
       .get(url, url, url) as DbJobRow | undefined;

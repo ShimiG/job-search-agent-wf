@@ -3,6 +3,7 @@ import type { JobStore } from '../db/store.ts';
 import type { LinkResult, PagePosting } from '../llm/posting.ts';
 import type { Scorer } from '../llm/scorer.ts';
 import type { JobRow, JobStatus } from '../types.ts';
+import { splitReferral } from '../util/referral.ts';
 import { normalizeCompany, normalizeTitle } from '../util/text.ts';
 import { isSameJob } from './dedupe.ts';
 import { placeByScore } from './run.ts';
@@ -18,7 +19,7 @@ import { placeByScore } from './run.ts';
 export type ManualNext = 'score' | 'tailor';
 
 export type ManualResult =
-  | { ok: true; id: number; title: string; company: string; next: ManualNext; score: number | null; scoreError?: string; cost: number }
+  | { ok: true; id: number; title: string; company: string; next: ManualNext; score: number | null; scoreError?: string; referral: boolean; cost: number }
   | { ok: false; reason: string; closed?: boolean; existing?: { id: number; status: JobStatus }; cost: number };
 
 export interface ManualDeps {
@@ -67,10 +68,13 @@ export async function addManualJob(
   const before = inPlay(store, url.href);
   if (before) return { ok: false, reason: `already here as #${before.id}`, existing: { id: before.id, status: before.status }, cost: 0 };
 
+  // A referral code in the link is kept for you to choose, not used because it was pasted.
+  const { plain, referral } = splitReferral(url.href);
   // A page read follows redirects: the address it landed on is where to apply.
-  const read = pasted ? { ...(await deps.readPasted(pasted, url.href)), finalUrl: url.href } : await deps.readPage(url.href);
+  const read = pasted ? { ...(await deps.readPasted(pasted, plain)), finalUrl: plain } : await deps.readPage(plain);
   if (!read.ok) return { ok: false, reason: read.reason, closed: 'closed' in read ? read.closed : undefined, cost: read.cost };
-  const { posting, finalUrl: link } = read;
+  const { posting } = read;
+  const link = splitReferral(read.finalUrl).plain;
   const same = inPlay(store, link, posting);
   if (same) return { ok: false, reason: `already here as #${same.id}`, existing: { id: same.id, status: same.status }, cost: read.cost };
 
@@ -90,12 +94,13 @@ export async function addManualJob(
       },
       iso(),
     );
+    if (referral) store.offerReferral(id, referral);
     const how = `${pasted ? 'added by you, with its description' : `added by you, posting read from ${new URL(link).hostname}`}${next === 'tailor' ? ', straight to the Tailor' : ''}`;
     store.setStatus(id, next === 'tailor' ? 'selected' : 'queued', how, 'user', iso(), { resetScore: true });
     return id;
   })();
 
-  const base = { ok: true as const, id, title: posting.title, company: posting.company, next, cost: read.cost };
+  const base = { ok: true as const, id, title: posting.title, company: posting.company, next, referral: Boolean(referral), cost: read.cost };
   if (next === 'tailor' || !deps.scorer) return { ...base, score: null };
   const job = store.get(id)!;
   try {

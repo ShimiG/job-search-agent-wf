@@ -5,6 +5,7 @@ import type { Scorer } from '../llm/scorer.ts';
 import { collectBatches, jobsInBatches, pendingBatches, pollCount, POLL_SECONDS, rememberBatch, type BatchStats, type Collected } from './batch.ts';
 import type { CostMeter, UsagePurpose } from '../llm/cost.ts';
 import type { SourceAdapter } from '../sources/common.ts';
+import { comeetSources, offerReferrals, type ComeetDeps, type ComeetStats } from '../sources/comeet-pages.ts';
 import type { Http } from '../sources/http.ts';
 import type { Logger } from '../util/logger.ts';
 import { mapWithConcurrency, sleep } from '../util/limiter.ts';
@@ -29,6 +30,8 @@ export interface RunDeps {
   applied?: () => Promise<AppliedEmail[]>;
   /** Finds full postings for shortlisted alert-email jobs. Needs a scorer, to score them again. */
   enricher?: Enricher;
+  /** Searches for companies hiring through Comeet and reads their pages. Omitted = boards only. */
+  comeet?: ComeetDeps;
   /** Re-checks found posting pages. Tests replace it; defaults to a plain HTTP check. */
   checkPage?: (url: string) => Promise<PageCheck>;
   /** Re-opens LinkedIn alert jobs' public pages. Tests replace it; null turns it off (emailAlerts.checkClosed). */
@@ -74,6 +77,8 @@ export interface RunStats {
   refresh: RefreshStats | null;
   /** Jobs an earlier refresh cleared that a source listed again. */
   relisted: number;
+  /** The Comeet search, or null when it's off. */
+  comeet: ComeetStats | null;
   /** Still waiting after this run hit maxJobsPerRun. */
   scoringBacklog: number;
   filterReasons: Record<string, number>;
@@ -90,6 +95,7 @@ function emptyStats(): RunStats {
     batch: { submitted: 0, collected: 0, pending: 0 },
     refresh: null,
     relisted: 0,
+    comeet: null,
     oldAlerts: 0,
     closedPostings: 0,
     filterReasons: {},
@@ -105,7 +111,8 @@ export async function runScout(deps: RunDeps): Promise<RunStats> {
   const runId = store.startRun('scout', startedAt);
   deps.meter?.attach(store, runId);
 
-  const read = await collect(deps, stats, iso);
+  const read = await collect(deps, [...deps.adapters, ...(await findOnComeet(deps, stats, clock))], stats, iso);
+  if (deps.comeet?.config.enabled) offerReferrals(store);
   await markApplied(deps, stats, iso);
   removeAppliedListings(deps, stats, iso);
   refresh(deps, read, stats, startedAt, clock);
@@ -132,11 +139,20 @@ export async function runScout(deps: RunDeps): Promise<RunStats> {
   return stats;
 }
 
+/** Step 0: companies on Comeet found by searching the web, each read like a board. */
+async function findOnComeet(deps: RunDeps, stats: RunStats, clock: () => Date): Promise<SourceAdapter[]> {
+  if (!deps.comeet?.config.enabled) return [];
+  const { store, http, logger, prefs } = deps;
+  const found = await comeetSources(deps.comeet, { store, http, logger, roles: prefs.targetRoles, place: prefs.locations.allow[0] ?? '', now: clock() });
+  stats.comeet = found.stats;
+  return found.adapters;
+}
+
 /** Step 1: pull every source and upsert. One broken source never stops the others. Returns the ones read in full. */
-async function collect(deps: RunDeps, stats: RunStats, iso: () => string): Promise<SourceAdapter[]> {
+async function collect(deps: RunDeps, adapters: SourceAdapter[], stats: RunStats, iso: () => string): Promise<SourceAdapter[]> {
   const { store, logger } = deps;
   const read: SourceAdapter[] = [];
-  for (const adapter of deps.adapters) {
+  for (const adapter of adapters) {
     const startedAt = iso();
     // A board that limits how often its feed is read is left alone until that time has passed.
     const last = adapter.minHoursBetweenFetches ? store.sourceHealth().find((h) => h.source_key === adapter.key)?.last_success_at : null;

@@ -20,7 +20,7 @@ export const DEMO_BLOCKED =
  * would read a file from the visitor, call Claude for real or reach another site is left out.
  */
 export const DEMO_ACTIONS: ReadonlySet<string> = new Set([
-  'run', 'pick', 'dismiss', 'remove', 'approve', 'reject', 'redo', 'retry', 'markApplied',
+  'run', 'pick', 'dismiss', 'remove', 'approve', 'reject', 'redo', 'retry', 'markApplied', 'referral',
   'setStage', 'archiveApplication', 'restore', 'archive', 'settings', 'shortlistCutoff',
 ]);
 

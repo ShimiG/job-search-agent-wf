@@ -1,6 +1,7 @@
 import { loadJsonFile, MasterCvSchema, resolvePaths, type MasterCv } from '../config.ts';
 import type { JobStore } from '../db/store.ts';
 import type { UsageAgent, UsagePurpose } from '../llm/cost.ts';
+import { resolveApplyUrl } from '../submit/answers.ts';
 import type { PlannedAnswer, SubmitMode } from '../submit/schema.ts';
 import type { ClaimVerifier, DraftInput, TailorWriter } from '../tailor/llm.ts';
 import { runTailor } from '../tailor/run.ts';
@@ -103,7 +104,7 @@ export function demoSubmit(store: JobStore, jobIds: number[], mode: SubmitMode, 
     const job = store.get(id);
     if (!job || !['approved', 'needs_manual'].includes(job.status)) continue;
     const app = store.latestApplication(id);
-    const base = { jobId: id, applicationId: app?.id ?? null, mode, applyUrl: job.applyUrl ?? job.url, screenshots: [], createdAt: now.toISOString() };
+    const base = { jobId: id, applicationId: app?.id ?? null, mode, applyUrl: resolveApplyUrl(job), screenshots: [], createdAt: now.toISOString() };
     if (job.source === 'workday') {
       store.saveSubmission({ ...base, outcome: 'needs_manual', reason: 'Workday needs an account for each company, so this one is yours to send', fields: null, confirmation: null });
       store.setStatus(id, 'needs_manual', 'Workday: apply yourself', 'submitter', now.toISOString());
@@ -130,6 +131,7 @@ export function addDemoJob(store: JobStore, d: DemoJob, now: Date) {
     { ...d.job, externalId: `demo:${d.key}`, url: `https://jobs.example.com/${d.key}`, postedAt: posted.toISOString(), descriptionIsPartial: d.job.descriptionIsPartial ?? false },
     posted.toISOString(),
   );
+  if (d.referral) store.offerReferral(id, `https://jobs.example.com/${d.key}?coref=1.10.d3M_0A1`);
   if (d.filterReason) {
     store.setStatus(id, 'filtered_out', d.filterReason, 'scout', posted.toISOString());
   } else if (d.score) {

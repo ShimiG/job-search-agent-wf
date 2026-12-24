@@ -258,30 +258,53 @@ function workable(board: Extract<BoardConfig, { ats: 'workable' }>): SourceAdapt
 // ---------------------------------------------------------------- Comeet
 // GET https://www.comeet.co/careers-api/2.0/company/{uid}/positions?token={token}&details=true
 
-const ComeetResponse = z.array(
-  z.object({
-    uid: z.string(),
-    name: z.string(),
-    department: z.string().nullish(),
-    employment_type: z.string().nullish(),
-    experience_level: z.string().nullish(),
-    workplace_type: z.string().nullish(),
-    time_updated: z.string().nullish(),
-    url_comeet_hosted_page: z.string().nullish(),
-    url_active_page: z.string().nullish(),
-    location: z
-      .object({
-        name: z.string().nullish(),
-        city: z.string().nullish(),
-        country: z.string().nullish(),
-        is_remote: z.boolean().nullish(),
-      })
-      .nullish(),
-    details: z
-      .array(z.object({ name: z.string().nullish(), value: z.string().nullish(), order: z.number().nullish() }))
-      .nullish(),
-  }),
-);
+export const ComeetPosition = z.object({
+  uid: z.string(),
+  name: z.string(),
+  department: z.string().nullish(),
+  employment_type: z.string().nullish(),
+  experience_level: z.string().nullish(),
+  workplace_type: z.string().nullish(),
+  time_updated: z.string().nullish(),
+  url_comeet_hosted_page: z.string().nullish(),
+  url_active_page: z.string().nullish(),
+  location: z
+    .object({
+      name: z.string().nullish(),
+      city: z.string().nullish(),
+      country: z.string().nullish(),
+      is_remote: z.boolean().nullish(),
+    })
+    .nullish(),
+  details: z
+    .array(z.object({ name: z.string().nullish(), value: z.string().nullish(), order: z.number().nullish() }))
+    .nullish(),
+});
+const ComeetResponse = z.array(ComeetPosition);
+
+/** One position, from the careers API or from the company's public page (comeet-pages.ts). */
+export function comeetJob(j: z.infer<typeof ComeetPosition>, companyUid: string, company: string, url: string): NormalizedJob {
+  const loc = j.location;
+  const country = loc?.country?.toUpperCase() === 'IL' ? 'Israel' : loc?.country;
+  const location = joinLocations(loc?.name, loc?.city, country);
+  const details = [...(j.details ?? [])]
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((d) => `${d.name ?? ''}\n${htmlToText(d.value)}`);
+  return {
+    source: 'comeet',
+    externalId: `${companyUid}:${j.uid}`,
+    company,
+    title: j.name.trim(),
+    location,
+    workplaceType: detectWorkplaceType(j.workplace_type ?? (loc?.is_remote ? 'remote' : null), location, j.name),
+    url,
+    description: tidyText(details.join('\n\n')),
+    descriptionIsPartial: details.length === 0,
+    postedAt: toIso(j.time_updated),
+    employmentType: j.employment_type ?? undefined,
+    department: j.department ?? undefined,
+  };
+}
 
 function comeet(board: Extract<BoardConfig, { ats: 'comeet' }>): SourceAdapter {
   const key = `comeet:${board.uid}`;
@@ -297,29 +320,7 @@ function comeet(board: Extract<BoardConfig, { ats: 'comeet' }>): SourceAdapter {
       if (!parsed.success) throw formatError(key, parsed.error.issues);
       return parsed.data.flatMap((j): NormalizedJob[] => {
         const url = j.url_active_page ?? j.url_comeet_hosted_page;
-        if (!url) return [];
-        const loc = j.location;
-        const country = loc?.country?.toUpperCase() === 'IL' ? 'Israel' : loc?.country;
-        const location = joinLocations(loc?.name, loc?.city, country);
-        const details = [...(j.details ?? [])]
-          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-          .map((d) => `${d.name ?? ''}\n${htmlToText(d.value)}`);
-        return [
-          {
-            source: 'comeet',
-            externalId: `${board.uid}:${j.uid}`,
-            company: board.company,
-            title: j.name.trim(),
-            location,
-            workplaceType: detectWorkplaceType(j.workplace_type ?? (loc?.is_remote ? 'remote' : null), location, j.name),
-            url,
-            description: tidyText(details.join('\n\n')),
-            descriptionIsPartial: details.length === 0,
-            postedAt: toIso(j.time_updated),
-            employmentType: j.employment_type ?? undefined,
-            department: j.department ?? undefined,
-          },
-        ];
+        return url ? [comeetJob(j, board.uid, board.company, url)] : [];
       });
     },
   };

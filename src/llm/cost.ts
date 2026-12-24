@@ -84,11 +84,12 @@ export function tokenCost(model: string, t: TokenCounts): number {
 export const usageCost = (model: string, u: ApiUsage) => tokenCost(model, tokenCounts(u));
 
 /** What a call was for. Shown on the review page, so keep them short. */
-export type UsagePurpose = 'score' | 'lookup' | 'draft' | 'fact-check' | 'revise' | 'form' | 'posting' | 'cv' | 'reply';
+export type UsagePurpose = 'score' | 'lookup' | 'discover' | 'draft' | 'fact-check' | 'revise' | 'form' | 'posting' | 'cv' | 'reply';
 
 export const PURPOSE_LABELS: Record<UsagePurpose, string> = {
   score: 'scoring jobs',
   lookup: 'looking up full postings',
+  discover: 'searching for companies on Comeet',
   draft: 'writing CVs and letters',
   'fact-check': 'fact-checking',
   revise: 'revising letters',

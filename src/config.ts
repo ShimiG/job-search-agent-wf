@@ -194,6 +194,21 @@ export const SourcesSchema = z.object({
       checkClosed: z.boolean().default(true),
     })
     .default({ enabled: false, mailbox: 'INBOX', sinceDays: 3, trackApplications: true, applicationsSinceDays: 365, feeds: [], checkClosed: true }),
+  /**
+   * Searches the web for companies hiring through Comeet, then reads their open jobs on every run.
+   * Needs ANTHROPIC_API_KEY. At most 5 searches each time, about 5 cents.
+   */
+  comeetSearch: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** What to search for, e.g. ["automation engineer"]. Empty = targetRoles in preferences.json. */
+      roles: z.array(z.string().min(1)).default([]),
+      /** Hours between searches. Runs in between read the companies already found, at no cost. */
+      everyHours: z.number().min(1).default(20),
+      /** Stop adding companies at this many: each is one page read per run. */
+      maxCompanies: z.number().int().min(1).default(100),
+    })
+    .default({ enabled: true, roles: [], everyHours: 20, maxCompanies: 100 }),
 });
 export type SourcesConfig = z.infer<typeof SourcesSchema>;
 
