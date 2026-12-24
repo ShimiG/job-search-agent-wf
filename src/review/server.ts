@@ -37,6 +37,7 @@ import { similarityRedoNote } from '../tailor/similarity.ts';
 import { pdfTextMessage, pdfTextOk } from '../tailor/pdf-text.ts';
 import { styleRedoNote } from '../tailor/style.ts';
 import { PAGE } from './page.ts';
+import { listeners, startInBackground, stopAll } from './restart.ts';
 import { demoArchive, demoScout, demoSubmit, demoTailor } from '../demo/agents.ts';
 import { DEMO, DEMO_ACTIONS, DEMO_BLOCKED, demoPage, useDemoPaths } from '../demo/mode.ts';
 import { sandboxContext } from '../demo/sandbox.ts';
@@ -59,6 +60,23 @@ if (DEMO) useDemoPaths();
 const PORT = Number((DEMO && process.env.PORT) || process.env.REVIEW_PORT || 4100);
 const LANGGRAPH = (process.env.LANGGRAPH_URL ?? 'http://127.0.0.1:2024').replace(/\/+$/, '');
 const ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
+
+// `npm run review -- restart`: stop every running process of this app (often a page Scout started in
+// the background), start a fresh page in the background, and give the terminal back.
+if (!DEMO && process.argv[2] === 'restart') {
+  const root = process.cwd();
+  const logFile = path.join(resolvePaths(root).dataDir, 'logs', 'review.log');
+  try {
+    await stopAll(root);
+    const pid = await startInBackground(root, PORT, logFile);
+    console.log(`Review page restarted (PID ${pid}): http://127.0.0.1:${PORT}`);
+    console.log(`It runs in the background; its output goes to ${logFile}`);
+    process.exit(0);
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exit(1);
+  }
+}
 
 // ---------------------------------------------------------------- phone access
 // Off by default: the page answers only this Mac. REVIEW_REMOTE=true also answers your network (Wi-Fi,
@@ -1013,6 +1031,14 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL) {
     send(res, 404, { error: 'not found' });
   }
 }
+
+server.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code !== 'EADDRINUSE') throw err;
+  const pids = listeners(PORT);
+  console.error(`Port ${PORT} is already in use${pids.length ? ` (PID ${pids.join(', ')})` : ''}: a review page is probably running.`);
+  console.error('Open it at http://127.0.0.1:' + PORT + ', or run `npm run review -- restart` to replace it.');
+  process.exit(1);
+});
 
 server.listen(PORT, DEMO || REMOTE ? '0.0.0.0' : '127.0.0.1', () => {
   const address = `http://127.0.0.1:${PORT}`;
