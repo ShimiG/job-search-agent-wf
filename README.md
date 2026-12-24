@@ -443,7 +443,13 @@ in each project to tell them apart in one dataset.
 
 ```bash
 npm run review               # http://127.0.0.1:4100
+npm run review -- restart    # stop everything of this app that's running, start a fresh page
 ```
+
+Scout starts the page in the background when it has jobs for you, and that copy keeps running. After
+updating the app or editing `.env`, run `npm run review -- restart`: it stops every process of this
+app (background review pages, a Scout or Archiver run in progress, a page open in another terminal),
+starts a new page in the background (output in `data/logs/review.log`) and gives the terminal back.
 
 | Tab | What you do there |
 |---|---|
@@ -912,7 +918,7 @@ npm run submit -- run [--mode assist|prepare|auto] [--job 12,15]
 npm run submit -- list | show <id> | retry <id> | mark-submitted <id> [--note "..."]
 
 # Everything else
-npm run review                          # the review page
+npm run review [-- restart]             # the review page (restart: stop all running app processes, start in background)
 npm run schedule -- on [HH:MM] [--days sun-thu] [--batch] | status | off
 npm run schedule -- archiver on | status | off
 npm run graph                           # LangGraph dev server (graph:tunnel for Safari)
