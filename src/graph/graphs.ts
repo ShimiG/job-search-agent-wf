@@ -21,6 +21,7 @@ import { openReviewPage, reviewUrl } from '../review/launch.ts';
 import { certificateFiles, withCertificates } from '../cv/certificates.ts';
 import { cvStatus, UPLOAD_CV_FIRST } from '../cv/ready.ts';
 import { archive, type ArchiverStats } from '../archiver/run.ts';
+import { comeetDeps } from '../llm/comeet-search.ts';
 import { AnthropicEnricher } from '../llm/enrich.ts';
 import { createScorer, scorerProblem } from '../llm/scorer.ts';
 import { runScout, type RunStats } from '../pipeline/run.ts';
@@ -92,13 +93,14 @@ export async function scoutAgent(noScore = false): Promise<RunStats> {
     if (problem) throw new ConfigError(`${problem}, or run with noScore: true to skip scoring.`);
     cv = withCertificates(loadJsonFile(paths.masterCv, MasterCvSchema), paths.certificatesDir);
   }
-  const { emailAlerts } = loadJsonFile(paths.sources, SourcesSchema);
+  const sources = loadJsonFile(paths.sources, SourcesSchema);
+  const { emailAlerts } = sources;
   const applied = appliedEmailsSource(emailAlerts, imapCredentialsFromEnv());
   return withStore((store) => {
     const scorer = cv && createScorer({ cv, prefs, model, examples: () => store.listClaudeScored(), meter });
     // The web lookup is Claude's, so it needs the API key even when scoring is local.
     const enricher = scorer && prefs.enrich.enabled && process.env.ANTHROPIC_API_KEY ? new AnthropicEnricher({ model: process.env.ENRICH_MODEL, meter, browserPath: submitSettings()?.browserPath }) : undefined;
-    return runScout({ store, adapters: buildAdapters(paths, logger), http: new FetchHttp(), prefs, logger, scorer, applied, enricher, meter, checkLinkedIn: emailAlerts.checkClosed ? undefined : null });
+    return runScout({ store, adapters: buildAdapters(paths, logger), http: new FetchHttp(), prefs, logger, scorer, applied, enricher, meter, comeet: comeetDeps(sources, scorer ? { model: process.env.ENRICH_MODEL, meter } : null), checkLinkedIn: emailAlerts.checkClosed ? undefined : null });
   });
 }
 

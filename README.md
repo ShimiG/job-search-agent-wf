@@ -177,6 +177,8 @@ npm run scout -- sources     # what's configured and whether each board worked l
 page source and search for `token`. A board that returns 404 almost always has the wrong token;
 `sources` shows it as FAILING. To pause a board, set `"enabled": false` in `config/sources.json`.
 
+You don't need this for every company: see the next section.
+
 Board jobs have full descriptions, and a job that disappears from its board is closed automatically.
 
 **Workday and SmartRecruiters** (many large employers) list jobs without descriptions, so each posting
@@ -191,6 +193,32 @@ site's own search box:
 
 A run that hits the cap doesn't close the jobs it didn't reach. Workday needs an account per company to
 apply, so the Submitter hands Workday jobs to you; SmartRecruiters forms are filled like any other.
+
+### Companies hiring through Comeet
+
+Scout also finds companies on Comeet by itself. About once a day Claude (Haiku 5.5, or `ENRICH_MODEL`)
+runs up to 5 web searches for your `targetRoles` and the first of your `locations.allow`: Comeet's own
+careers pages, and public pages where employees shared a Comeet link. The links are taken from the search
+results and from the pages they lead to, never from what Claude writes. Any link to a company is enough,
+even to a job that has closed: its public Comeet page lists everything it has open, so no API token is
+needed. Companies found are remembered and read on every run at no cost, and their jobs go through the
+same filters and scoring as any other. A closed job leaves your shortlist when it leaves the page.
+
+A search costs about 5 cents. Settings are in `config/sources.json` (these are the defaults):
+
+```json
+"comeetSearch": { "enabled": true, "roles": [], "everyHours": 20, "maxCompanies": 100 }
+```
+
+`roles` replaces `targetRoles` as what to search for. LinkedIn and Facebook pages are never opened, because
+their terms forbid automated access, so links shared only there aren't found: paste those with **Add a job**.
+
+**Referral links.** A Comeet link an employee shared carries a code (`coref=1.10…`) that records them as
+the person who referred you. Scout always saves the plain link. When it has seen a referral link for a job,
+the card on the review page says **Referral link available**, and nothing uses it until you tick it, for
+that job only. With it on, the Submitter applies through that link and answers "How did you hear about us?"
+with the referral link instead of your usual answer; questions about who referred you are left to you. A
+referral link you paste yourself is treated the same way.
 
 ### Public remote-job boards
 
@@ -1000,6 +1028,6 @@ add an API key: the demo never needs one.
 - **Web lookups and alert parsing are heuristic.** A lookup may find nothing, and alert email layouts
   change. A job only on LinkedIn can't be applied to automatically, and its closing can't be detected.
 - **Indeed jobs can't be dated:** their IDs don't increase over time.
-- **Comeet tokens** must be found by hand.
+- **Comeet tokens** must be found by hand to add a company as a board. The Comeet search doesn't need them.
 - The Anthropic SDK's structured-output helper doesn't enforce string enums or numeric ranges, so the
   scoring schema uses plain types and `postProcess()` in `src/llm/scorer.ts` enforces them.

@@ -1,6 +1,6 @@
 import type { JobStore } from '../db/store.ts';
 import type { JobRow } from '../types.ts';
-import { detectPlatform, resolveApplyUrl } from './answers.ts';
+import { detectPlatform, resolveApplyUrl, type ApplyTarget } from './answers.ts';
 
 /*
  * Sites the Submitter never acts on: LinkedIn and Indeed forbid automated applications, Workday and
@@ -19,7 +19,7 @@ export interface ManualOnly {
 }
 
 /** Whether this job's application is on a site the Submitter never acts on. Null when it can try. */
-export function manualOnly(job: Pick<JobRow, 'url' | 'applyUrl' | 'source'>): ManualOnly | null {
+export function manualOnly(job: ApplyTarget): ManualOnly | null {
   const applyUrl = resolveApplyUrl(job);
   const platform = detectPlatform(applyUrl);
   return platform.manualOnly ? { site: platform.name, why: platform.manualOnly, applyUrl } : null;

@@ -26,6 +26,8 @@ export interface DemoJob {
   score?: ScoreResult;
   filterReason?: string;
   replies?: DemoReply[];
+  /** An employee's referral link for it, offered on the card. */
+  referral?: boolean;
 }
 
 const posting = (intro: string, does: string[], needs: string[], nice: string[] = []) =>
@@ -288,7 +290,7 @@ export const DEMO_JOBS: DemoJob[] = [
     score: { score: 83, verdict: 'strong', seniorityFit: 'fit', matchReasons: ['LLM-powered support agents', 'Support background at Brightline Telecom'], gaps: ['Education domain is new'], dealbreakers: [], summary: 'Support automation with LLMs: a strong match.' },
   },
   {
-    key: 'marlow', stage: 'reserve', age: 0,
+    key: 'marlow', stage: 'reserve', age: 0, referral: true,
     job: { source: 'comeet', company: 'Marlow Digital', title: 'Full Stack Developer (React, Node.js)', location: 'Givatayim, Israel', workplaceType: 'hybrid',
       description: posting('Marlow Digital builds e-commerce sites.', ['Build React front ends and Node.js APIs'], ['React', 'Node.js', 'SQL'], []) },
     score: { score: 69, verdict: 'stretch', seniorityFit: 'fit', matchReasons: ['React, Node.js and SQLite side projects'], gaps: ['Full-stack work is only from side projects'], dealbreakers: [], summary: 'The stack matches; the experience comes from side projects.' },

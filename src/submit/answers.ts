@@ -41,11 +41,15 @@ export function detectPlatform(url: string): Platform {
   return { name: 'company site' };
 }
 
+/** What says where to apply. */
+export type ApplyTarget = Pick<JobRow, 'url' | 'applyUrl' | 'source'> & Partial<Pick<JobRow, 'referralUrl' | 'useReferral'>>;
+
 /**
  * Where the form lives. Lever and Ashby put it on a sub-page; most others embed it in the job page.
- * A job you added yourself is recognized by its link's site.
+ * A job you added yourself is recognized by its link's site. A referral link you chose comes first.
  */
-export function resolveApplyUrl(job: Pick<JobRow, 'url' | 'applyUrl' | 'source'>): string {
+export function resolveApplyUrl(job: ApplyTarget): string {
+  if (job.useReferral && job.referralUrl) return job.referralUrl;
   if (job.applyUrl) return job.applyUrl;
   if (job.source === 'manual') {
     const page = URL.parse(job.url);
@@ -162,8 +166,25 @@ export function certificatesFor(f: Pick<FormField, 'accept' | 'multiple'>, certs
   return (f.multiple ? allowed : allowed.slice(0, 1)).map((c) => c.file);
 }
 
+const REFERRAL_QUESTION = /referr(?:ed|er|al)|מי הפנה|הופנית/i;
+const HEARD_QUESTION = /how (?:did|have) you (?:first )?(?:hear|heard|find|found|learn)|where did you (?:first )?(?:hear|find|see|learn)|(?:איך|כיצד) (?:שמעת|הגעת|נחשפת)|(?:מאיפה|היכן) שמעת|как вы (?:о нас )?узнали|откуда вы узнали/i;
+const REFERRAL_OPTION = /employee referral|referr(?:al|ed)|חבר מביא חבר/i;
+
+/**
+ * On an application through a referral link, the questions about how you got there. Your usual answer
+ * ("Company careers page") would contradict the link, so it isn't used: the answer names the link, and
+ * anything about the referrer (who, how you know them) is left to you. Null for any other question.
+ */
+function referralAnswer(f: FormField, bankId: string | undefined): PlannedAnswer | null {
+  if (!(HEARD_QUESTION.test(f.label) || bankId === 'heard-about')) {
+    return REFERRAL_QUESTION.test(f.label) ? answer(f, '', 'none', 'ask-me: you are applying through a referral link, so this is yours to answer') : null;
+  }
+  const value = f.options.length ? f.options.find((o) => REFERRAL_OPTION.test(o)) : f.kind === 'combobox' ? 'Employee referral' : "An employee's referral link";
+  return value ? answer(f, value, 'answer_bank', 'referral link') : answer(f, '', 'none', 'ask-me: no option says you came through a referral link');
+}
+
 export interface PlanContext {
-  job: Pick<JobRow, 'location' | 'title' | 'company'>;
+  job: Pick<JobRow, 'location' | 'title' | 'company'> & Partial<Pick<JobRow, 'referralUrl' | 'useReferral'>>;
   profile: Profile;
   answers: AnswersConfig;
   documents: Documents;
@@ -211,6 +232,8 @@ export function planDeterministic(fields: FormField[], ctx: PlanContext): Planne
     }
 
     const bank = matchAnswerBank(label, ctx);
+    const referral = ctx.job.useReferral && ctx.job.referralUrl ? referralAnswer(f, bank?.id) : null;
+    if (referral) return referral;
     if (bank) {
       return bank.answer.trim()
         ? answer(f, bank.answer.trim(), 'answer_bank', bank.id)

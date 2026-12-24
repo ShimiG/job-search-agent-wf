@@ -38,6 +38,7 @@ export function formatJobDetail(job: JobRow, history: Array<{ to_status: string;
     `Status: ${job.status}${job.statusReason ? ` (${job.statusReason})` : ''}${job.closedAt ? `  CLOSED ${date(job.closedAt)}` : ''}`,
     flags(job),
     job.url,
+    ...(job.referralUrl ? [`Referral link${job.useReferral ? ' (used to apply)' : ' (not used: choose it on the review page)'}: ${job.referralUrl}`] : []),
     '',
     s
       ? [
@@ -88,6 +89,10 @@ export function formatRunStats(stats: RunStats): string {
     `Evaluated: ${stats.evaluated} → ${stats.filteredOut} filtered out${reasons ? ` (${reasons})` : ''}, ${stats.duplicates} duplicates, ${stats.queued} queued`,
     `Scored: ${stats.scored} → ${stats.shortlisted} shortlisted, ${stats.lowScore} below threshold, ${stats.scoreErrors} errors`,
   ];
+  if (stats.comeet) {
+    const c = stats.comeet;
+    lines.push(`Comeet: ${c.companies} compan${c.companies === 1 ? 'y' : 'ies'} known${c.searched ? `, ${c.newCompanies} found by this run's search` : ''}`);
+  }
   if (stats.refresh) lines.push(`Shortlist refreshed: ${stats.refresh.cleared} job(s) no longer listed and ${stats.refresh.tooOld} past the age limit taken off`);
   if (stats.relisted) lines.push(`Listed again: ${stats.relisted} job(s) an earlier refresh had cleared`);
   if (stats.closedPostings) lines.push(`Closed: ${stats.closedPostings} posting(s) no longer accepting applications`);

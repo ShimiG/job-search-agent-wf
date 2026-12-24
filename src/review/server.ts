@@ -15,6 +15,7 @@ import { applyPicks, applyReview, removeJob } from '../decisions.ts';
 import { JobStore } from '../db/store.ts';
 import { scoutAgent, sendWithoutReview, submitAgent, tailorAgent } from '../graph/graphs.ts';
 import { CostMeter } from '../llm/cost.ts';
+import { splitReferral } from '../util/referral.ts';
 import { AnthropicEnricher, enrichCost } from '../llm/enrich.ts';
 import { checkApplyPage, pastedPosting, postingFromLink } from '../llm/posting.ts';
 import { createScorer } from '../llm/scorer.ts';
@@ -285,6 +286,7 @@ const view = (j: JobRow) => ({
   url: j.url,
   fullPosting: j.postingUrl,
   applyPage: j.enrichedAt && j.applyUrl ? j.applyUrl : null,
+  referral: j.referralUrl && j.status !== 'submitted' ? { url: j.referralUrl, use: j.useReferral } : null,
   postedAt: j.postedAt ?? null,
   verdict: j.scoreDetails?.verdict ?? null,
   summary: j.scoreDetails?.summary ?? '',
@@ -728,16 +730,20 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
 
     // Ready to send, or stuck in Sending: the application is written. The link is where to apply.
     if (['tailored', 'approved', 'needs_manual', 'failed'].includes(job.status)) {
-      const page = await checkApplyPage(url, job.title, settings?.browserPath);
+      const { plain, referral } = splitReferral(url);
+      const page = await checkApplyPage(plain, job.title, settings?.browserPath);
       if (!page.ok) {
         if (page.closed) withStore((store) => store.markClosed(id, `no longer accepting applications (${url})`, now()));
         return { ...page, cost: 0 };
       }
       withStore((store) => {
         store.setApplyUrl(id, page.finalUrl, now());
+        if (referral) store.offerReferral(id, referral);
         // A job stuck in Sending goes back to approved, or Auto mode skips it as "waiting for you".
         if (job.status !== 'tailored') store.setStatus(id, 'approved', `where to apply, pasted by you: ${page.finalUrl}`, 'user', now());
       });
+      // Using a referral names an employee as your referrer: that's yours to choose before anything is sent.
+      if (referral) return { ok: false, reason: "saved, but nothing was sent: it's an employee's referral link. Tick it on the card if you want to apply through it, then send", cost: 0 };
       const sent = job.status === 'tailored' ? await actions.approve!({ ids: [id], force, mode }) : await actions.retry!({ ids: [id], mode });
       return { ok: true, stage: 'send', applyUrl: page.finalUrl, mode, cost: 0, sent };
     }
@@ -752,9 +758,11 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
       return result;
     }
     const p = result.posting;
-    withStore((store) =>
-      store.saveEnrichment(id, { description: p.description, postingUrl: result.finalUrl, applyUrl: result.finalUrl, location: p.location, workplaceType: p.workplaceType, postedAt: p.postedAt }, now()),
-    );
+    withStore((store) => {
+      store.saveEnrichment(id, { description: p.description, postingUrl: result.finalUrl, applyUrl: result.finalUrl, location: p.location, workplaceType: p.workplaceType, postedAt: p.postedAt }, now());
+      const { referral } = splitReferral(url);
+      if (referral) store.offerReferral(id, referral);
+    });
     // A fresh score on the full text, so the card shows how well it really fits.
     let score: number | null = null;
     try {
@@ -829,6 +837,18 @@ const actions: Record<string, (body: unknown) => Promise<unknown>> = {
       await startTailor(up, [result.id], mode);
     }
     return { ...result, mode };
+  },
+
+  /** Apply through the employee's referral link found for this job, or go back to the plain link. */
+  async referral(body) {
+    const { id, use } = z.object({ id: z.number().int().positive(), use: z.boolean() }).parse(body);
+    withStore((store) => {
+      const job = store.get(id);
+      if (!job?.referralUrl) throw new Error(`#${id} has no referral link`);
+      if (job.status === 'submitted') throw new Error(`#${id} is already submitted`);
+      store.setUseReferral(id, use);
+    });
+    return { id, use };
   },
 
   /** You applied yourself (on LinkedIn, say): record it so nothing applies again. */

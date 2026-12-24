@@ -1,3 +1,5 @@
+import { parseComeetLink } from '../sources/comeet-pages.ts';
+
 /*
  * Postings that stopped taking applications. Boards drop closed jobs from their API (and Scout closes
  * them), but a job found on a company page or a mirror only says so in its text, or by disappearing.
@@ -55,6 +57,8 @@ export async function checkPostingPage(url: string, fetcher: typeof fetch = fetc
     if (res.status === 404 || res.status === 410) return 'closed';
     if (!res.ok) return 'unknown';
     if (/[?&]error=true\b/.test(res.url)) return 'closed';
+    // Comeet sends a closed position to the company's page.
+    if (parseComeetLink(url)?.position && parseComeetLink(res.url)?.position === undefined) return 'closed';
     const text = (await res.text()).slice(0, 400_000).replace(/<[^>]+>/g, ' ');
     return looksClosed(text) ? 'closed' : 'open';
   } catch {

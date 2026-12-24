@@ -434,6 +434,7 @@ export const PAGE = String.raw`<!doctype html>
     if (j.source === 'email') tags.appendChild(link(j.url, 'tag', 'Alert link ↗'));
     tags.appendChild(el('span', 'tag', j.source === 'email' ? 'job alert' : j.source === 'manual' ? 'added by you' : j.source));
     body.appendChild(tags);
+    if (j.referral) body.appendChild(referralBox(j));
     (opts.extra || []).forEach(function (n) { body.appendChild(n); });
     if (opts.summary !== false && j.summary) body.appendChild(el('p', 'summary', j.summary));
     if (opts.details !== false) {
@@ -449,6 +450,26 @@ export const PAGE = String.raw`<!doctype html>
     (opts.after || []).forEach(function (n) { body.appendChild(n); });
     card.appendChild(body);
     return card;
+  }
+
+  // An employee's referral link found for this job: off until you choose it, on this job only.
+  function referralBox(j) {
+    var wrap = el('div', 'row');
+    var label = el('label', 'note');
+    label.style.cssText = 'margin:0;cursor:pointer';
+    var box = el('input'); box.type = 'checkbox'; box.checked = j.referral.use; box.disabled = ui.busy;
+    box.style.marginRight = '6px';
+    box.addEventListener('change', function () {
+      var use = box.checked;
+      post('referral', { id: j.id, use: use }).then(function () { toast(use ? 'The Submitter will use the referral link for #' + j.id + '.' : 'Back to the plain link for #' + j.id + '.'); if (ui.tab === 'below') loadBelow(); }, fail);
+    });
+    label.appendChild(box);
+    label.appendChild(document.createTextNode(j.referral.use
+      ? 'Applying through an employee\u2019s referral link. The company sees them as your referrer, so be ready to say how you found it.'
+      : 'Referral link available. Tick to apply through it: the company will see that employee as your referrer.'));
+    wrap.appendChild(label);
+    wrap.appendChild(link(j.referral.url, 'tag', 'Referral link \u2197'));
+    return wrap;
   }
 
   // View (opens in a new tab) and download links for a tailored CV and cover letter.
@@ -1612,6 +1633,7 @@ export const PAGE = String.raw`<!doctype html>
       if (!r.ok) return addError('Not added: ' + r.reason + (r.existing ? ', ' + (WHERE[r.existing.status] || r.existing.status) : '') + '.' + cost);
       $('addDlg').close(); $('addUrl').value = ''; $('addDesc').value = '';
       var what = '#' + r.id + ' ' + r.company + ' — ' + r.title;
+      if (r.referral) cost += '. Its referral link is off: tick it on the card to use it';
       if (r.next === 'tailor') { ui.tab = 'tailoring'; toast('Added ' + what + ': tailoring it now' + cost + '.'); }
       else if (r.score !== null) { ui.tab = 'shortlist'; toast('Added ' + what + ' to your shortlist, score ' + r.score + cost + '.'); }
       else toast('Added ' + what + ', but scoring failed (' + (r.scoreError || 'unknown error') + '): Scout scores it on its next run' + cost + '.');

@@ -27,6 +27,7 @@ Job Agents connects to the following services, based on its code, dependencies a
 - Claude advisor tool (beta): a stronger model consulted on borderline scores. Optional; can be turned off.
 - Claude Message Batches API: half-price batch scoring. Optional.
 - Claude server-side web search and web fetch tools: look up full postings for alert-email jobs, with LinkedIn, Indeed, Glassdoor and ZipRecruiter blocked. Optional and capped per run.
+- Claude server-side web search for companies hiring through Comeet, whose public pages are then read directly. Optional; about once a day.
 - Ollama (local, default 127.0.0.1): required for the Archiver; optional for scoring.
 - IMAP mailbox (default Gmail, app password): job alerts, application confirmations, emailed security codes and Archiver replies. Optional, but required for the Archiver.
 - Public job-board APIs: Greenhouse, Lever, Ashby, Workable, Comeet, Workday, SmartRecruiters, Remotive and Jobicy. Each is optional and used only when configured as a source.
@@ -55,7 +56,7 @@ Job Agents has the following limitations, as stated in its README:
 - The fact-check is a strong filter, not a guarantee. Rule checks catch new numbers and tool names, not subtler inflation such as "built" becoming "led".
 - Web lookups and alert-email parsing are heuristic. A job only on LinkedIn cannot be applied to automatically, and its closing cannot be detected.
 - Indeed jobs cannot be dated, because their IDs do not increase over time.
-- Comeet API tokens must be found by hand.
+- Adding a Comeet company as a board needs an API token found by hand. Companies Scout finds through its Comeet search don't need one.
 - The Anthropic SDK's structured-output helper does not enforce string enums or numeric ranges, so the scorer enforces them in its own post-processing.
 - The Submitter does not solve CAPTCHAs, create accounts or sign in; Workday, iCIMS, Taleo and SuccessFactors applications are handed to the user, as are applications on LinkedIn, Indeed and Israeli job boards.
 - The built-in `npm run schedule` command uses launchd and works only on macOS; on other systems, runs must be scheduled with the `watch` command, cron or Task Scheduler.

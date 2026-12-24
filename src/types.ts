@@ -111,4 +111,8 @@ export interface JobRow extends NormalizedJob {
   enrichedAt: string | null;
   /** Where a looked-up full description came from (the company's page, or a site copying it). */
   postingUrl: string | null;
+  /** An employee's referral link for this job, when one was found (util/referral.ts). */
+  referralUrl: string | null;
+  /** You chose to apply through that link: the company sees that employee as your referrer. */
+  useReferral: boolean;
 }

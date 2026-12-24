@@ -2,6 +2,8 @@ import { sleep } from '../util/limiter.ts';
 
 export interface Http {
   getJson(url: string): Promise<unknown>;
+  /** A web page's HTML. */
+  getText?(url: string, opts?: { retries?: number }): Promise<string>;
   /** For the few public APIs that list jobs with a POST (Workday). */
   postJson?(url: string, body: unknown): Promise<unknown>;
 }
@@ -48,16 +50,21 @@ export class FetchHttp implements Http {
     return this.request(url, body);
   }
 
-  private async request(url: string, body?: unknown): Promise<unknown> {
+  async getText(url: string, opts: { retries?: number } = {}): Promise<string> {
+    return (await this.request(url, undefined, { text: true, retries: opts.retries })) as string;
+  }
+
+  private async request(url: string, body?: unknown, opts: { text?: boolean; retries?: number } = {}): Promise<unknown> {
     let lastError: Error | undefined;
-    for (let attempt = 0; attempt <= this.retries; attempt++) {
+    const retries = opts.retries ?? this.retries;
+    for (let attempt = 0; attempt <= retries; attempt++) {
       if (attempt > 0) await sleep(this.backoff(attempt, lastError));
       let res: Response;
       try {
         res = await this.fetchImpl(url, {
           method: body === undefined ? 'GET' : 'POST',
           headers: {
-            Accept: 'application/json',
+            Accept: opts.text ? 'text/html' : 'application/json',
             'User-Agent': this.userAgent,
             ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           },
@@ -69,6 +76,7 @@ export class FetchHttp implements Http {
         continue;
       }
       if (res.ok) {
+        if (opts.text) return await res.text();
         try {
           return await res.json();
         } catch {
@@ -82,7 +90,7 @@ export class FetchHttp implements Http {
         continue;
       }
       // 4xx other than 429: retrying won't help. A 404 almost always means a wrong board token.
-      if (res.status === 404) error.message += ' (board not found: check the token in config/sources.json)';
+      if (res.status === 404 && !opts.text) error.message += ' (board not found: check the token in config/sources.json)';
       throw error;
     }
     throw lastError ?? new HttpError('Request failed', null, url);
