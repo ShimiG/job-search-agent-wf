@@ -453,7 +453,7 @@ starts a new page in the background (output in `data/logs/review.log`) and gives
 
 | Tab | What you do there |
 |---|---|
-| **Shortlist** | Matches appear as they're scored, newest day first and best score first within a day, with why each fits and its gaps. Tick jobs, then **Send to Tailor** or **Dismiss**. Filter to full postings or partial ones. **I applied myself** on a card records a job you applied to on your own: it moves to Applied, and other listings of the same job are removed. |
+| **Shortlist** | Matches appear as they're scored, newest day first and best score first within a day, with why each fits and its gaps. Tick jobs, then **Send to Tailor** or **Dismiss**. Filter to full postings or partial ones, and sort by **Newest** (the default), **Score** or **Name** (job title, A to Z); the browser remembers your choice. **I applied myself** on a card records a job you applied to on your own: it moves to Applied, and other listings of the same job are removed. |
 | **Tailoring** | Each picked job while its CV and cover letter are written and fact-checked. |
 | **Ready to send** | The CV and cover letter (PDF links), anything the fact-check couldn't verify, ATS keyword coverage, and the tailoring report. **Approve and send**, **Edit** (tell Claude what to change in the CV, the cover letter or both; it edits the current version under the same rules and fact-check as tailoring), **Redo with a note**, or **Reject**. |
 | **Sending** | The Submitter at work, and jobs you apply to yourself because they are on a site it doesn't apply on. Anything that needs you shows the reason and a screenshot, with **Open it in the browser to finish**, **Find the company's application page** (alert jobs) or **I applied myself**. |
@@ -529,7 +529,7 @@ so deleted postings and old alerts don't pile up. `shortlist.refreshEveryRuns` i
 - **Never cleared:** jobs you added yourself, jobs from a source that failed or was skipped on that run
   (nothing says they're gone), and anything you picked, applied to or dismissed.
 
-The list is sorted by date, newest day first (for an alert job, the day its alert arrived), then by
+By default the list is sorted by date, newest day first (for an alert job, the day its alert arrived), then by
 score. Web lookups go to the newest jobs first too. `npm run scout -- list --status filtered_out` shows
 cleared jobs with the reason.
 
