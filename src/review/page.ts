@@ -52,6 +52,7 @@ export const PAGE = String.raw`<!doctype html>
   .seg button { border: 0; background: none; color: var(--muted); padding: 5px 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
   .seg button:hover { color: var(--text); }
   .seg button[aria-pressed=true] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: var(--shadow-raised); }
+  .sort { display: inline-flex; gap: 8px; align-items: center; }
   label.all { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
   input[type=checkbox] { accent-color: var(--accent); }
 
@@ -277,7 +278,7 @@ export const PAGE = String.raw`<!doctype html>
     { id: 'settings', label: 'Settings', empty: '' }
   ];
   var ui = {
-    tab: 'shortlist', filter: 'all', data: null, below: null, hash: '',
+    tab: 'shortlist', filter: 'all', sort: 'date', data: null, below: null, hash: '',
     picked: new Set(), approve: new Set(), open: new Set(), notes: {}, redoOpen: new Set(), editOpen: new Set(), edits: {}, editScope: {}, busy: false,
     cv: null, cvPreview: null, cvBusy: false, apps: null, archiveFilter: 'all',
     linkOpen: new Set(), links: {}, linkBusy: null,
@@ -288,6 +289,7 @@ export const PAGE = String.raw`<!doctype html>
   };
   var $ = function (id) { return document.getElementById(id); };
   try { var saved = localStorage.getItem('mode'); if (saved) $('mode').value = saved; } catch (e) {}
+  try { var savedSort = localStorage.getItem('sort'); if (['date', 'score', 'name'].indexOf(savedSort) >= 0) ui.sort = savedSort; } catch (e) {}
   $('mode').addEventListener('change', function () { try { localStorage.setItem('mode', $('mode').value); } catch (e) {} render(); });
 
   function el(tag, cls, text) {
@@ -779,6 +781,16 @@ export const PAGE = String.raw`<!doctype html>
     return list.filter(function (j) { return ui.filter === 'all' || (ui.filter === 'partial' ? j.partial : !j.partial); });
   }
 
+  // The server already sends the shortlist newest day first, then by score, so 'date' keeps its order
+  // and ties in the other sorts fall back to it.
+  var SORTS = [['date', 'Newest'], ['score', 'Score'], ['name', 'Name']];
+  function sorted(list, by) {
+    var out = list.slice();
+    if (by === 'score') out.sort(function (a, b) { return (b.score === null ? -1 : b.score) - (a.score === null ? -1 : a.score); });
+    if (by === 'name') out.sort(function (a, b) { return a.title.trim().localeCompare(b.title.trim()) || a.company.localeCompare(b.company); });
+    return out;
+  }
+
   function renderToolbar(list, selectable) {
     var bar = $('toolbar'); bar.textContent = '';
     if (ui.tab === 'shortlist' || ui.tab === 'below') {
@@ -789,6 +801,16 @@ export const PAGE = String.raw`<!doctype html>
         seg.appendChild(b);
       });
       bar.appendChild(seg);
+    }
+    if (ui.tab === 'shortlist') {
+      var sort = el('div', 'seg'); sort.setAttribute('role', 'group'); sort.setAttribute('aria-label', 'Sort by');
+      SORTS.forEach(function (s) {
+        var b = el('button', null, s[1]); b.type = 'button'; b.setAttribute('aria-pressed', String(ui.sort === s[0]));
+        if (s[0] === 'name') b.title = 'Job title, A to Z';
+        b.addEventListener('click', function () { ui.sort = s[0]; try { localStorage.setItem('sort', ui.sort); } catch (e) {} render(); });
+        sort.appendChild(b);
+      });
+      var by = el('span', 'sort', 'Sort by'); by.appendChild(sort); bar.appendChild(by);
     }
     bar.appendChild(el('span', 'spacer'));
     if (selectable && list.length) {
@@ -860,7 +882,7 @@ export const PAGE = String.raw`<!doctype html>
     var tab = TABS.filter(function (t) { return t.id === ui.tab; })[0];
     var list = [];
     if (ui.tab === 'shortlist' || ui.tab === 'below') {
-      list = filtered(ui.tab === 'shortlist' ? d.shortlist : (ui.below || []));
+      list = filtered(ui.tab === 'shortlist' ? sorted(d.shortlist, ui.sort) : (ui.below || []));
       renderToolbar(list, ui.picked);
       list.forEach(function (j) { root.appendChild(jobCard(j, { select: ui.picked, after: [cardActions([linkBox(j, 'tailor'), removeRow(j, true)])] })); });
     } else if (ui.tab === 'tailoring') {
