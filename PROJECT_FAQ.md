@@ -13,9 +13,11 @@ The main stack is TypeScript on Node.js 22 or later, SQLite (better-sqlite3), th
 
 ## Status
 
-Job Agents has no published release. The repository has no Git tags, no GitHub releases, no CHANGELOG and no CI workflow files. package.json sets the version to 0.1.0 and marks the package as private, so it is not published to npm. No deployed or hosted version is documented: the review page is a local server that listens on 127.0.0.1, port 4100 by default.
+Job Agents has no published release. The repository has no Git tags, no GitHub releases, no CHANGELOG and no CI workflow files. package.json sets the version to 0.1.0 and marks the package as private, so it is not published to npm. The review page is a local server that listens on 127.0.0.1, port 4100 by default.
 
 A user runs Job Agents from source. The README's quick start requires Node.js 22 or later, Google Chrome and an Anthropic API key: run `npm ci`, then `npm run scout -- init`, add the API key to `.env`, and open the review page with `npm run review`. Tests and type checks run locally with `npm test` and `npm run typecheck`.
+
+Job Agents also has a demo mode that runs the review page on fictional data, with every Claude answer written in advance. It can run locally or be deployed on Render's free plan with the included `render.yaml` and `Dockerfile`. No public address of a running demo is documented.
 
 The README states that the Submitter has completed real Greenhouse applications, while other applicant tracking systems were tested only against local look-alike pages. Scheduled runs through `npm run schedule` use launchd and are macOS only; on other systems the README suggests the built-in `watch` command, cron or Task Scheduler.
 
@@ -31,27 +33,24 @@ Job Agents connects to the following services, based on its code, dependencies a
 - Ollama (local, default 127.0.0.1): required for the Archiver; optional for scoring.
 - IMAP mailbox (default Gmail, app password): job alerts, application confirmations, emailed security codes and Archiver replies. Optional, but required for the Archiver.
 - Public job-board APIs: Greenhouse, Lever, Ashby, Workable, Comeet, Workday, SmartRecruiters, Remotive and Jobicy. Each is optional and used only when configured as a source.
-- Public LinkedIn job pages: checks whether alert jobs have closed. Optional.
-- Company application pages: opened in local Chrome to read postings and submit forms.
+- Public LinkedIn job pages: closed-job checks. Optional.
+- Company application pages: opened in local Chrome.
 - LangGraph dev server (local) and LangGraph Studio: optional run viewer.
-- Tailscale: optional, user-installed, for phone access to the review page.
+- Render: optional hosting for the demo.
+- Tailscale: optional, for phone access to the review page.
 
 Job Agents does not connect to or expose any MCP servers, uses no OAuth provider, and contains no third-party telemetry or analytics; model usage is recorded only in the local database.
 
-## How AI was used
+## How AI was used in development
 
-Job Agents was built with AI assistance at every stage, under the developer's direction. The work began with research, in which the developer used AI to explore possible approaches and tools. Based on that research, the developer chose the build path and designed a roadmap and phased build plan together with AI. Development started only after the developer approved the plan.
-
-Claude Code then generated the code phase by phase, with each phase broken into many small parts so that every change stayed small and reviewable. Throughout development, the developer directed the work and tested each change manually. Alongside manual testing, the repository includes an automated test suite (run with `npm test` on the node:test runner) and eval suites of fixed, fictional cases that measure scoring, fact-checking and email sorting.
-
-The developer configured Claude Code to always explain the reasoning behind every change, and read its full explanation for each one. The developer never shares API keys, tokens or other secrets with any AI tool, and the code worked on with AI contains no credentials.
+Job Agents was built with AI assistance at every stage, under my direction. I started with research, using AI to explore possible approaches and tools. Based on that research I chose the build path and designed a roadmap and phased build plan together with AI. <!-- [PROJECT-SPECIFIC SENTENCE: to be written by Shimi] --> Development started only after I approved the plan. Claude Code then generated the code phase by phase, with each phase broken into many small parts so every change stayed small and reviewable. Throughout development I directed the work and tested each change manually. I configured Claude Code to always explain the reasoning behind every change, and I read its full explanation for each one. I never paste API keys, tokens or other secrets into any AI tool, and the code I work on with AI contains no credentials.
 
 ## Known limitations
 
 Job Agents has the following limitations, as stated in its README:
 
 - Live coverage is thin. The Submitter has completed real Greenhouse applications, but other applicant tracking systems were tested only against local look-alike pages.
-- The PDF text check reads files with one parser (pdf.js); an employer's system may read a file differently, especially right-to-left text.
+- The PDF text check uses one parser (pdf.js); an employer's system may read a file differently, especially right-to-left text.
 - The eval cases are small and hand-labelled (38 to 58 cases per suite): suitable for catching regressions or comparing models, not for quoting precise rates.
 - The fact-check is a strong filter, not a guarantee. Rule checks catch new numbers and tool names, not subtler inflation such as "built" becoming "led".
 - Web lookups and alert-email parsing are heuristic. A job only on LinkedIn cannot be applied to automatically, and its closing cannot be detected.
@@ -59,4 +58,4 @@ Job Agents has the following limitations, as stated in its README:
 - Adding a Comeet company as a board needs an API token found by hand. Companies Scout finds through its Comeet search don't need one.
 - The Anthropic SDK's structured-output helper does not enforce string enums or numeric ranges, so the scorer enforces them in its own post-processing.
 - The Submitter does not solve CAPTCHAs, create accounts or sign in; Workday, iCIMS, Taleo and SuccessFactors applications are handed to the user, as are applications on LinkedIn, Indeed and Israeli job boards.
-- The built-in `npm run schedule` command uses launchd and works only on macOS; on other systems, runs must be scheduled with the `watch` command, cron or Task Scheduler.
+- The built-in `npm run schedule` command uses launchd and works only on macOS.
