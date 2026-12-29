@@ -394,6 +394,7 @@ async function state() {
     tasks: taskList().filter((t) => !t.done || (t.error && Date.now() - Date.parse(t.startedAt) < 3_600_000)),
     ...withStore((store) => ({
       scouting: scouting(store),
+      lastScoutAt: store.lastFinishedAt('scout'),
       // Postings sent for batch scoring whose scores haven't arrived yet.
       inBatch: jobsInBatches(store).size,
       shortlist: store.listShortlist().map(view),

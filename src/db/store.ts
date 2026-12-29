@@ -929,6 +929,11 @@ export class JobStore {
     return row && { id: row.id, startedAt: row.started_at, finishedAt: row.finished_at };
   }
 
+  /** When this agent's last completed run finished. A run still going, or one that crashed, doesn't count. */
+  lastFinishedAt(agent: string): string | null {
+    return (this.db.prepare('SELECT MAX(finished_at) AS at FROM runs WHERE agent = ?').get(agent) as { at: string | null }).at;
+  }
+
   /** Jobs scored at or after `sinceIso`: a running Scout's progress. */
   countScoredSince(sinceIso: string): number {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM jobs WHERE scored_at >= ?').get(sinceIso) as { n: number }).n;

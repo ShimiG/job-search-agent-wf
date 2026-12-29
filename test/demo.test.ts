@@ -166,6 +166,20 @@ describe('demo server', () => {
     assert.equal(((await call('/api/state', undefined, 'b')).body.shortlist as unknown[]).length, shortlist.length);
   });
 
+  it('says when Scout last ran, and updates it after a run', async () => {
+    const at = async () => String((await call('/api/state', undefined, 'c')).body.lastScoutAt);
+    const seeded = await at();
+    assert.ok(Date.parse(seeded) < Date.now());
+    const started = Date.now();
+    assert.equal((await call('/api/run', { mode: 'assist' }, 'c')).status, 200);
+    let latest = await at();
+    for (let i = 0; i < 50 && latest === seeded; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      latest = await at();
+    }
+    assert.ok(Date.parse(latest) >= started);
+  });
+
   it('refuses actions posted from another site', async () => {
     const res = await fetch(base + '/api/remove', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example', cookie: cookie.a! }, body: '{"id":1}' });
     assert.equal(res.status, 403);
