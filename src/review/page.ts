@@ -48,6 +48,8 @@ export const PAGE = String.raw`<!doctype html>
 
   .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; color: var(--muted); font-size: 14px; }
   .toolbar:empty { display: none; }
+  #lastScout { margin: 0 0 10px; }
+  #lastScout:empty { display: none; }
   .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--low-bg); }
   .seg button { border: 0; background: none; color: var(--muted); padding: 5px 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
   .seg button:hover { color: var(--text); }
@@ -241,6 +243,7 @@ export const PAGE = String.raw`<!doctype html>
   <div id="phone"></div>
   <nav class="tabs" role="tablist" id="tabs"></nav>
   <div class="toolbar" id="toolbar"></div>
+  <p class="hint" id="lastScout"></p>
   <div id="list"></div>
 </main>
 <div class="actions" id="actions"><div class="inner" id="actionsInner"></div></div>
@@ -881,6 +884,7 @@ export const PAGE = String.raw`<!doctype html>
     var root = $('list'); root.textContent = '';
     var tab = TABS.filter(function (t) { return t.id === ui.tab; })[0];
     var list = [];
+    $('lastScout').textContent = ui.tab !== 'shortlist' ? '' : d.lastScoutAt ? 'Scout last ran on ' + time(d.lastScoutAt) + '.' : 'Scout hasn’t finished a run yet.';
     if (ui.tab === 'shortlist' || ui.tab === 'below') {
       list = filtered(ui.tab === 'shortlist' ? sorted(d.shortlist, ui.sort) : (ui.below || []));
       renderToolbar(list, ui.picked);
